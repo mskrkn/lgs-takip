@@ -23,14 +23,15 @@
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 
-  <!-- CDN Libraries -->
+  <!-- Libraries (yerel kopya ile ağ gecikmesi önlenir) -->
   <script src="https://cdn.jsdelivr.net/npm/dexie@3.2.7/dist/dexie.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="js/vendor/chart.umd.min.js"></script>
 
 
   <link rel="stylesheet" href="css/platform.css">
   <link rel="stylesheet" href="css/theme-light.css">
   <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="css/kokpit/kokpit.css">
   <link rel="stylesheet" href="css/kokpit/panel-kabuk.css">
   <script src="js/pwa.js" defer></script>
 </head>
@@ -189,6 +190,11 @@
           </div>
         </section>
 
+        <!-- Okul Kokpiti (Okul Admini Tek Sayfa Görünümü) -->
+        <section class="page-section" id="page-kokpit">
+          <div id="kp-view" aria-live="polite"></div>
+        </section>
+
         <!-- Students -->
         <section class="page-section" id="page-students"></section>
 
@@ -258,6 +264,20 @@
     </button>
   </nav>
 
+  <!-- Kokpit Modal & Toast (Okul Admini SPA) -->
+  <div class="kp-modal" id="kp-modal" hidden>
+    <div class="kp-modal-box" role="dialog" aria-modal="true" aria-labelledby="kp-modal-title">
+      <div class="kp-modal-head">
+        <h2 id="kp-modal-title"></h2>
+        <button type="button" class="kp-icon-btn" id="kp-modal-close" aria-label="Kapat">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="kp-modal-body" id="kp-modal-body"></div>
+    </div>
+  </div>
+  <div class="kp-toast" id="kp-toast" role="status" aria-live="polite" hidden></div>
+
   <!-- JS Modules (order matters) -->
   <script src="js/kutuphane.js"></script>
   <script src="js/subjectSets.js"></script>
@@ -285,6 +305,11 @@
   <script src="js/navHistory.js"></script>
   <script src="js/studentAccounts.js"></script>
   <script src="js/okulMenu.js"></script>
+  <script src="js/kokpit/kokpit.js"></script>
+  <script src="js/kokpit/ekranlar.js"></script>
+  <script src="js/kokpit/genel.js"></script>
+  <script src="js/kokpit/aksiyon.js"></script>
+  <script src="js/kokpit/rapor.js"></script>
   <script src="js/app.js"></script>
 
   <!-- Service Worker Registration -->

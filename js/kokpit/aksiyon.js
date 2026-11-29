@@ -80,6 +80,7 @@
             }, ek || {})),
           });
           K.modalKapat();
+          if (K.bellekTemizle) K.bellekTemizle();
           K.toast(o.tur === 'odev_oneri' ? `Taslak ödev ${r.aliciSayisi} öğretmenin ekranına gönderildi.` : `Bildirim ${r.aliciSayisi} alıcıya gönderildi.`);
           if (ST.veri) {
             ST.veri.aksiyonGecmisi = ST.veri.aksiyonGecmisi || {};

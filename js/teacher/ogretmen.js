@@ -11,6 +11,14 @@
     let modalSparklineCharts = [];
     let overviewData = null;
     let insightsData = null;
+    let currentMe = null;
+    let currentInsightClass = '__all__';
+    let pendingDraftsCache = [];
+    let pendingOmrScansCount = 0;
+    let messageTargetMode = 'single';
+    let customTargetStudentIds = [];
+    let pendingAssignmentPreset = null;
+    let omrMetaCache = null;
 
     // Öğrenci Roster Durumu
     let allStudents = [];
@@ -115,18 +123,18 @@
 
     // ---- Sayfa Geçişleri ----
     const PAGE_TITLES = {
-      dashboard: ['Ana Sayfa', 'Kontrol Merkezi'],
+      dashboard: ['Genel Bakış', 'Günlük Kokpit'],
       'class-detail': ['Sınıf Detayı', ''],
       school: ['Okul Geneli', 'Kademe × Şube Görünümü'],
-      analytics: ['Analizler', 'Sınıf Karşılaştırma & Konu Analizi'],
-      students: ['Öğrenciler', 'Sıralı Öğrenci Listesi & Detaylı İnceleme'],
-      exams: ['Denemeler', 'Deneme Sonuçları'],
-      omr: ['Optik Okuma', 'Kırtasiye Testi Tanımla & Form Yazdır'],
-      message: ['Mesaj Gönder', 'Öğrenciye Özel Mesaj'],
-      assignments: ['Ödevler', 'Ödev Oluştur & Sonuçları Gör'],
-      topics: ['Konular', 'Yakında'],
-      ai: ['Edu AI', 'Eğitim Asistanın'],
-      settings: ['Ayarlar', 'Hesap & Güvenlik'],
+      analytics: ['Deneme & Kazanım', 'Şube Karşılaştırma & Kazanım Analizi'],
+      students: ['Öğrencilerim', 'Sıralı Öğrenci Listesi & Detaylı İnceleme'],
+      exams: ['Deneme & Kazanım', 'Deneme Sonuçları, Karşılaştırma & Müfredat'],
+      omr: ['Optik Okuma', 'QR Optik Form & Kamera Tarama Merkezi'],
+      message: ['İletişim & Rehberlik', 'Öğrenci / Veli Mesajları & Sınıf Takibi'],
+      assignments: ['Ödev Merkezi', 'Taslak Ödevler, Yeni Atama & Sonuçlar'],
+      topics: ['Deneme & Kazanım', 'Müfredat & Konu Takibi'],
+      ai: ['Edu AI Asistan', 'Pedagojik Veri Analizi'],
+      settings: ['Hesap Ayarları', 'Profil & Güvenlik'],
     };
 
     function activePageKey() {
@@ -134,20 +142,33 @@
       return section ? section.id.replace(/^page-/, '') : 'dashboard';
     }
 
+    function handleHeaderBack() {
+      const cur = activePageKey();
+      if (cur === 'student-detail') closeStudentDetail();
+      else if (cur === 'class-detail') showPage('dashboard');
+    }
+
     // navData: geri/ileri tuşunda sayfayı yeniden kurmak için history'ye
     // yazılan ek bilgi (bkz. NavHistory, öğrenci detayı için {studentId, studentName}).
     function showPage(page, navData) {
+      if (page === 'analytics') {
+        showPage('exams', navData);
+        switchExamsHubTab('compare');
+        return;
+      }
+      if (page === 'topics') {
+        showPage('exams', navData);
+        switchExamsHubTab('curriculum');
+        return;
+      }
       if (window.NavHistory) NavHistory.record(page, navData);
-      // Öğrenci detayı ayrı bir menü öğesi değil - açıldığı sayfanın menüsü
-      // seçili kalır.
-      const navKey = page === 'student-detail' ? studentDetailReturnPage : page;
+      const navKey = page === 'student-detail' ? studentDetailReturnPage : (page === 'class-detail' ? 'dashboard' : page);
       document.querySelectorAll('.nav-item[data-page]').forEach(item => {
         item.classList.toggle('active', item.dataset.page === navKey);
       });
       document.querySelectorAll('.mobile-nav-item[data-page]').forEach(item => {
         item.classList.toggle('active', item.dataset.page === navKey);
       });
-      // Öğrenci detayından çıkınca ders adı bağlamı sıfırlanır (çok sınıflı görünümler)
       if (page !== 'student-detail' && typeof setSubjectGradeContext === 'function') setSubjectGradeContext(null);
       if (page !== 'student-detail' && document.body.classList.contains('student-detail-open')) {
         document.body.classList.remove('student-detail-open');
@@ -157,8 +178,11 @@
       const section = document.getElementById(`page-${page}`);
       if (section) section.classList.add('active');
 
+      const backBtn = document.getElementById('header-back-btn');
+      if (backBtn) backBtn.style.display = (page === 'student-detail' || page === 'class-detail') ? '' : 'none';
+
       const [title, subtitle] = page === 'student-detail'
-        ? ['Öğrenci Detayı', (navData && navData.studentName) || '']
+        ? ['Öğrenci Karnesi', (navData && navData.studentName) || '']
         : (PAGE_TITLES[page] || [page, '']);
       document.getElementById('page-title').firstChild.textContent = title + ' ';
       document.getElementById('page-subtitle').textContent = subtitle;
@@ -169,25 +193,35 @@
       if (overlayEl) overlayEl.classList.remove('active');
     }
 
+    function activatePageLoader(p) {
+      if (p === 'assignments') renderAssignmentsPage();
+      if (p === 'omr') renderOmrDefinePage();
+    }
+
     function setupNav() {
       if (window.NavHistory) NavHistory.init((p, d) => {
-        // Geri/ileri ile öğrenci detayına dönülürse öğrenci yeniden yüklenir
         if (p === 'student-detail') {
           if (d && d.studentId) openStudentDetail(d.studentId, d.studentName);
           else showPage(studentDetailReturnPage);
           return;
         }
         showPage(p);
+        activatePageLoader(p);
       }, 'dashboard');
       document.querySelectorAll('.nav-item[data-page]').forEach(item => {
         item.addEventListener('click', () => {
           showPage(item.dataset.page);
-          if (item.dataset.page === 'assignments') renderAssignmentsPage();
-          if (item.dataset.page === 'omr') renderOmrDefinePage();
+          activatePageLoader(item.dataset.page);
+        });
+        item.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); item.click(); }
         });
       });
       document.querySelectorAll('.mobile-nav-item[data-page]').forEach(item => {
-        item.addEventListener('click', () => showPage(item.dataset.page));
+        item.addEventListener('click', () => {
+          showPage(item.dataset.page);
+          activatePageLoader(item.dataset.page);
+        });
       });
       const toggle = document.getElementById('menu-toggle');
       const sidebar = document.querySelector('.sidebar');
@@ -229,6 +263,182 @@
         if (!sendBtn) return;
         sendMessageToStudent(Number(sendBtn.dataset.studentId), sendBtn.dataset.message, sendBtn);
       });
+
+      // Kazanımdan tek tıkla ödeve yönlendirme (Isı Haritası / Seçili Deneme Kazanımları / Müfredat)
+      document.body.addEventListener('click', (e) => {
+        const kazBtn = e.target.closest('[data-assign-kazanim]');
+        if (!kazBtn) return;
+        openTargetedAssignmentFromKazanim({
+          className: kazBtn.dataset.assignClass || (currentInsightClass !== '__all__' ? currentInsightClass : ''),
+          subjectKey: kazBtn.dataset.assignSubject || '',
+          subjectId: kazBtn.dataset.assignSubjectId ? Number(kazBtn.dataset.assignSubjectId) : null,
+          kazanim: kazBtn.dataset.assignKazanim || '',
+        });
+      });
+
+      setupQuickSearch();
+    }
+
+    // ---- Üst Hızlı Öğrenci & Şube Arama (Faz 1) ----
+    function setupQuickSearch() {
+      const inp = document.getElementById('tc-quick-search');
+      const drop = document.getElementById('tc-search-dropdown');
+      if (!inp || !drop) return;
+      inp.addEventListener('input', () => {
+        const q = (inp.value || '').trim().toLocaleLowerCase('tr');
+        if (q.length < 1) { drop.innerHTML = ''; return; }
+        const classes = [...new Set((allStudents || []).map(s => s.class_name).filter(Boolean))]
+          .filter(c => c.toLocaleLowerCase('tr').includes(q))
+          .slice(0, 4);
+        const stMatches = q.length >= 2
+          ? (allStudents || []).filter(s => {
+              const fn = `${s.first_name || ''} ${s.last_name || ''}`.toLocaleLowerCase('tr');
+              const no = String(s.school_number || '');
+              return fn.includes(q) || no.includes(q);
+            }).slice(0, 8)
+          : [];
+        let html = '';
+        classes.forEach(c => {
+          html += `<button type="button" class="tc-search-item" data-qs-class="${escapeHtml(c)}">
+            <div><strong>🏫 ${escapeHtml(c)} Şubesi</strong><small>Sınıf detayı ve kazanım analizini aç</small></div>
+            <span style="font-size:12px;font-weight:700;color:var(--tc-blue-text)">Şubeye git →</span>
+          </button>`;
+        });
+        stMatches.forEach(s => {
+          const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
+          html += `<button type="button" class="tc-search-item" data-qs-student="${s.id}" data-qs-name="${escapeHtml(full)}">
+            <div><strong>${escapeHtml(full)}</strong><small>No: ${escapeHtml(s.school_number || '-')} · ${escapeHtml(s.class_name || '-')}</small></div>
+            <span style="font-size:12px;font-weight:700;color:var(--tc-navy)">${s.latestNet != null ? s.latestNet + ' net' : 'Karne →'}</span>
+          </button>`;
+        });
+        drop.innerHTML = html || (q.length >= 2 ? '<div style="padding:12px;font-size:13px;color:var(--tc-muted);text-align:center">Eşleşen öğrenci veya şube bulunamadı.</div>' : '');
+      });
+      drop.addEventListener('click', (e) => {
+        const clsBtn = e.target.closest('[data-qs-class]');
+        if (clsBtn) {
+          drop.innerHTML = ''; inp.value = '';
+          if (typeof Siniflarim !== 'undefined' && Siniflarim.openClass) Siniflarim.openClass(clsBtn.dataset.qsClass);
+          return;
+        }
+        const stBtn = e.target.closest('[data-qs-student]');
+        if (stBtn) {
+          drop.innerHTML = ''; inp.value = '';
+          openStudentDetail(Number(stBtn.dataset.qsStudent), stBtn.dataset.qsName);
+        }
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { drop.innerHTML = ''; inp.blur(); }
+      });
+      document.addEventListener('click', (e) => {
+        const wrap = document.getElementById('tc-quick-search-wrap');
+        if (wrap && !wrap.contains(e.target)) drop.innerHTML = '';
+      });
+    }
+
+    // ---- Panel İçi Bildirim & Taslak Ödev Çekmecesi (Faz 1 & Faz 3) ----
+    async function toggleNotifDrawer() {
+      const dr = document.getElementById('tc-notif-drawer');
+      const ov = document.getElementById('tc-notif-overlay');
+      if (!dr) return;
+      const willOpen = !dr.classList.contains('open');
+      dr.classList.toggle('open', willOpen);
+      if (ov) ov.classList.toggle('active', willOpen);
+      if (willOpen) await loadNotifDrawerContent();
+    }
+
+    function closeNotifDrawer() {
+      const dr = document.getElementById('tc-notif-drawer');
+      const ov = document.getElementById('tc-notif-overlay');
+      if (dr) dr.classList.remove('open');
+      if (ov) ov.classList.remove('active');
+    }
+
+    async function loadNotifDrawerContent() {
+      const body = document.getElementById('tc-notif-body');
+      if (!body) return;
+      body.innerHTML = '<p class="text-muted">Yükleniyor…</p>';
+      try {
+        const [notifRes, draftRes] = await Promise.all([
+          fetch('/api/bildirimler').then(r => r.ok ? r.json() : { bildirimler: [] }),
+          fetch('/api/kokpit/taslaklar').then(r => r.ok ? r.json() : { taslaklar: [] }),
+        ]);
+        pendingDraftsCache = (draftRes.taslaklar || []).filter(t => t.durum === 'taslak');
+        updateActionBadges();
+        let html = '';
+        if (pendingDraftsCache.length) {
+          html += `<div style="margin-bottom:4px"><strong style="font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#B45309">📋 Onay Bekleyen Taslak Ödevler (${pendingDraftsCache.length})</strong></div>`;
+          pendingDraftsCache.forEach(t => {
+            html += `<div class="tc-draft-card">
+              <div>
+                <h4>${escapeHtml(t.baslik)}</h4>
+                <p>${escapeHtml(t.sube)} · ${escapeHtml(t.dersAd)} · ${t.soruSayisi || 0} soru</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="closeNotifDrawer();showPage('assignments');renderAssignmentsPage(${t.id})">İncele &amp; Yayınla</button>
+            </div>`;
+          });
+        }
+        const list = notifRes.bildirimler || [];
+        html += `<div style="margin-top:6px"><strong style="font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--tc-muted)">🔔 Gelen Bildirimler</strong></div>`;
+        if (!list.length) {
+          html += '<p class="text-muted" style="font-size:13px;padding:12px 0">Henüz bildiriminiz yok.</p>';
+        } else {
+          list.forEach(b => {
+            html += `<div class="tc-notif-card ${b.okundu ? '' : 'unread'}">
+              <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+                <h4>${escapeHtml(b.baslik)}</h4>
+                ${b.okundu ? '' : `<button type="button" class="tc-link-btn" style="font-size:11.5px;white-space:nowrap" onclick="markSingleNotifRead(${b.id})">Okundu</button>`}
+              </div>
+              <p>${escapeHtml(b.metin || '')}</p>
+              <small style="color:var(--tc-muted);font-size:11px;display:block;margin-top:6px">${escapeHtml((b.tarih || '').replace('T', ' ').slice(0, 16))}</small>
+            </div>`;
+          });
+        }
+        body.innerHTML = html;
+      } catch (e) {
+        body.innerHTML = `<p class="text-muted">Bildirimler yüklenemedi.</p>`;
+      }
+    }
+
+    async function markSingleNotifRead(bid) {
+      try { await fetch(`/api/bildirimler/${bid}/okundu`, { method: 'POST' }); } catch (_) {}
+      if (window.yenileBildirimRozeti) window.yenileBildirimRozeti();
+      loadNotifDrawerContent();
+    }
+
+    async function markAllTeacherNotifsRead() {
+      try { await fetch('/api/bildirimler/tumunu-oku', { method: 'POST' }); } catch (_) {}
+      if (window.yenileBildirimRozeti) window.yenileBildirimRozeti();
+      loadNotifDrawerContent();
+    }
+
+    function updateActionBadges() {
+      const dCount = pendingDraftsCache.length;
+      const oCount = pendingOmrScansCount || 0;
+      const total = dCount + oCount;
+      const bAss = document.getElementById('nav-badge-assignments');
+      const bOmr = document.getElementById('nav-badge-omr');
+      const bDash = document.getElementById('nav-badge-dash');
+      if (bAss) { bAss.textContent = String(dCount); bAss.style.display = dCount > 0 ? '' : 'none'; }
+      if (bOmr) { bOmr.textContent = String(oCount); bOmr.style.display = oCount > 0 ? '' : 'none'; }
+      if (bDash) { bDash.textContent = String(total); bDash.style.display = total > 0 ? '' : 'none'; }
+
+      const strip = document.getElementById('dash-pending-strip');
+      if (!strip) return;
+      const banners = [];
+      if (dCount > 0) {
+        banners.push(`<div class="tc-pending-banner">
+          <div><strong>📋 Okul yönetiminden ${dCount} yeni taslak ödev önerisi var.</strong> <span>Soruları inceleyip onayladığınızda öğrencilerinize yayınlanır.</span></div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="showPage('assignments');renderAssignmentsPage()">Taslakları İncele →</button>
+        </div>`);
+      }
+      if (oCount > 0) {
+        banners.push(`<div class="tc-pending-banner tc-pb-blue">
+          <div><strong>📷 Optik Okuma'da onay bekleyen ${oCount} öğrenci kağıdı var.</strong> <span>Kontrol edip onayladığınızda kazanım analizlerine eklenir.</span></div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="showPage('omr');renderOmrDefinePage()">Taramaları Onayla →</button>
+        </div>`);
+      }
+      strip.innerHTML = banners.join('');
+      strip.style.display = banners.length ? 'flex' : 'none';
     }
 
     async function boot() {
@@ -252,27 +462,72 @@
         if (back) back.style.display = '';
       }
 
-      document.getElementById('header-sub').innerHTML = `<span class="sync-dot"></span><span>${me.displayName || ''}</span>`;
-      document.getElementById('settings-name').textContent = me.displayName || '-';
-      document.getElementById('settings-class').textContent = me.className || '-';
-
+      currentMe = me;
       homeroomClass = me.role === 'teacher' ? (me.homeroomClassName || null) : null;
       const greetingName = me.displayName || 'Öğretmenim';
-      document.getElementById('greeting-title').textContent = `👋 Hoş Geldiniz, ${greetingName} öğretmenim! 🧭`;
-      document.getElementById('greeting-date').textContent = '📅 ' + new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+      const branchLabel = me.subject ? `${me.subject} Öğretmeni` : (me.role === 'teacher' ? 'Öğretmen' : 'Yönetici Görünümü');
 
-      // Sınıflarım / Sınıf Detayı / Okul Geneli (js/teacher/siniflarim.js) -
-      // kendi verisini ayrı çeker, overview'i beklemez.
+      const idName = document.getElementById('tc-id-name');
+      const idRole = document.getElementById('tc-id-role');
+      const idHome = document.getElementById('tc-id-homeroom');
+      if (idName) idName.textContent = greetingName;
+      if (idRole) idRole.textContent = branchLabel;
+      if (idHome && homeroomClass) {
+        idHome.textContent = `🏫 ${homeroomClass} Rehber Öğretmeni`;
+        idHome.style.display = '';
+      }
+
+      document.getElementById('settings-name').textContent = me.displayName || '-';
+      document.getElementById('settings-class').textContent = me.className || '-';
+      const setSubj = document.getElementById('settings-subject');
+      const setHome = document.getElementById('settings-homeroom');
+      if (setSubj) setSubj.textContent = me.subject || 'Belirtilmemiş';
+      if (setHome) setHome.textContent = homeroomClass || '-';
+
+      document.getElementById('greeting-title').textContent = `Hoş geldiniz, ${greetingName}`;
+      document.getElementById('greeting-date').textContent = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+      // Sınıflarım / Sınıf Detayı / Okul Geneli (js/teacher/siniflarim.js)
+      window.onSiniflarimLoaded = (sum) => {
+        if (!sum || !sum.grades) return;
+        const mineClasses = sum.grades.flatMap(g => g.classes.filter(c => c.isMine));
+        const clsFoot = document.getElementById('stat-class-count');
+        if (clsFoot) clsFoot.textContent = `${mineClasses.length} aktif şube · ${sum.grades.length} kademe`;
+        const withData = mineClasses.filter(c => c.participated > 0);
+        if (withData.length) {
+          const avgLbl = document.getElementById('stat-avg-label');
+          const avgVal = document.getElementById('stat-avg-val');
+          const avgFoot = document.getElementById('stat-avg-foot');
+          if (sum.mySubject && withData[0].focus) {
+            const fAvg = withData.reduce((a, c) => a + ((c.focus && c.focus.avgNet) || 0), 0) / withData.length;
+            if (avgLbl) avgLbl.textContent = `${subjectName(sum.mySubject)} Ort.`;
+            if (avgVal) avgVal.textContent = fAvg.toFixed(2);
+            if (avgFoot) avgFoot.textContent = `${withData.length} şube son deneme ders ortalaması`;
+          } else {
+            const tAvg = withData.reduce((a, c) => a + (c.avgNet || 0), 0) / withData.length;
+            if (avgVal) avgVal.textContent = tAvg.toFixed(1);
+            if (avgFoot) avgFoot.textContent = `${withData.length} şube son deneme toplam neti`;
+          }
+        }
+      };
       if (typeof Siniflarim !== 'undefined') Siniflarim.init(me);
 
-      const [overview, insights] = await Promise.all([
+      const [overview, insights, draftResp] = await Promise.all([
         fetch('/api/teacher/overview').then(r => r.json()),
         fetch('/api/teacher/insights').then(r => r.ok ? r.json() : null),
+        fetch('/api/kokpit/taslaklar').then(r => r.ok ? r.json() : { taslaklar: [] }).catch(() => ({ taslaklar: [] })),
       ]);
       overviewData = overview;
       insightsData = insights;
       allStudents = overview.students || [];
+      pendingDraftsCache = (draftResp.taslaklar || []).filter(t => t.durum === 'taslak');
+      updateActionBadges();
+
+      const stBadge = document.getElementById('nav-badge-students');
+      if (stBadge && allStudents.length) { stBadge.textContent = String(allStudents.length); stBadge.style.display = ''; }
+
       renderMessagePage(overview.students, overview.className);
+      renderInsightClassPills();
 
       document.getElementById('my-class-name').textContent = overview.className || '-';
       document.getElementById('my-class-name-2').textContent = overview.className || '-';
@@ -331,23 +586,51 @@
       if (!kaz) return;
       fetch('/api/teacher/omr/summary').then(r => r.json()).then(sm => {
         if (sm.error) { kaz.innerHTML = `<p class="text-muted">${escapeHtml(sm.error)}</p>`; return; }
+        pendingOmrScansCount = sm.pendingScans || 0;
+        updateActionBadges();
         const goOmr = "showPage('omr');renderOmrDefinePage()";
         const pendingBadge = sm.pendingScans > 0
-          ? `<div style="background:rgba(245,158,11,0.15);border:1px solid #f59e0b;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px">⏳ <strong>${sm.pendingScans}</strong> tarama onay bekliyor
-              <button type="button" class="btn btn-sm" style="margin-left:6px" onclick="${goOmr}">İncele</button></div>`
+          ? `<div style="background:#FFFBEB;border:1px solid #FCD34D;color:#78350F;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:13px;display:flex;justify-content:space-between;align-items:center"><span>⏳ <strong>${sm.pendingScans}</strong> tarama onay bekliyor</span>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="${goOmr}">İncele</button></div>`
           : '';
         const recent = (sm.recentExams || []).map(e => `
-          <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:3px 0;border-bottom:1px solid var(--border,#2a2a2a)">
-            <span>${escapeHtml(e.title)}${e.subjectName ? ` <span class="text-muted">· ${escapeHtml(e.subjectName)}</span>` : ''}</span>
+          <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--tc-line)">
+            <span style="font-weight:600">${escapeHtml(e.title)}${e.subjectName ? ` <span class="text-muted">· ${escapeHtml(e.subjectName)}</span>` : ''}</span>
             <span class="text-muted" style="white-space:nowrap">${e.approved} onaylı${e.pending ? ` · ${e.pending} bekliyor` : ''}${e.avgNet != null ? ` · ort ${e.avgNet}` : ''}</span>
           </div>`).join('');
         const weak = (sm.weakKazanim || []).map(k => `
-          <div style="font-size:12px;padding:2px 0">⚠️ ${escapeHtml(k.kazanim)} <span class="text-muted">(${escapeHtml(k.subject)})</span> — <strong>%${k.avgSuccess}</strong></div>`).join('');
+          <div style="font-size:12.5px;padding:3px 0">⚠️ ${escapeHtml(k.kazanim)} <span class="text-muted">(${escapeHtml(k.subject)})</span> — <strong>%${k.avgSuccess}</strong></div>`).join('');
         kaz.innerHTML = `${pendingBadge}
           ${recent || '<p class="text-muted">Henüz Kazanım Testi tanımlanmamış.</p>'}
-          ${weak ? `<div style="margin-top:8px"><div class="text-muted" style="font-size:11px">En zayıf kazanımlar</div>${weak}</div>` : ''}
+          ${weak ? `<div style="margin-top:8px"><div class="text-muted" style="font-size:11.5px;font-weight:700">En zayıf kazanımlar</div>${weak}</div>` : ''}
           <div style="margin-top:10px"><button type="button" class="btn btn-sm btn-primary" onclick="${goOmr}">📷 Optik Okuma'ya git</button></div>`;
       }).catch(() => { kaz.innerHTML = '<p class="text-muted">Kazanım özeti yüklenemedi.</p>'; });
+    }
+
+    // ---- Şube Seçicili Derin Analiz (Faz 2) ----
+    function renderInsightClassPills() {
+      const host = document.getElementById('dash-insight-class-pills');
+      if (!host) return;
+      const classes = [...new Set((allStudents || []).map(s => s.class_name).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
+      if (classes.length <= 1) { host.innerHTML = ''; return; }
+      const pill = (val, lbl) => `<button type="button" class="filter-pill ${currentInsightClass === val ? 'active' : ''}" data-ins-cls="${escapeHtml(val)}">${escapeHtml(lbl)}</button>`;
+      host.innerHTML = pill('__all__', 'Tüm Şubelerim') + classes.map(c => pill(c, c)).join('');
+      host.querySelectorAll('[data-ins-cls]').forEach(btn => {
+        btn.addEventListener('click', () => selectInsightClass(btn.dataset.insCls));
+      });
+    }
+
+    async function selectInsightClass(cls) {
+      currentInsightClass = cls;
+      renderInsightClassPills();
+      const q = cls && cls !== '__all__' ? `?class_name=${encodeURIComponent(cls)}` : '';
+      try {
+        const ins = await fetch('/api/teacher/insights' + q).then(r => r.ok ? r.json() : null);
+        insightsData = ins;
+        const scopedCount = cls && cls !== '__all__' ? allStudents.filter(s => s.class_name === cls) : allStudents;
+        renderDashboardInsights({ students: scopedCount, className: cls === '__all__' ? overviewData.className : cls }, ins);
+      } catch (_) {}
     }
 
     function renderClassAverages(list, elId, myClass) {
@@ -412,9 +695,11 @@
         : '<p class="text-muted">Şu an öne çıkan bir durum yok - her şey yolunda görünüyor 🎉</p>';
 
       // ---- Sınıf Gelişim Grafiği ----
-      const trendCanvas = document.getElementById('class-trend-chart');
+      const trendBox = document.getElementById('class-trend-box');
       if (classTrendChart) { classTrendChart.destroy(); classTrendChart = null; }
-      if (trendCanvas && insights.trend.exams.length >= 2) {
+      if (trendBox && insights.trend.exams.length >= 2) {
+        trendBox.innerHTML = '<canvas id="class-trend-chart"></canvas>';
+        const trendCanvas = document.getElementById('class-trend-chart');
         const labels = insights.trend.exams.map(e => e.examName);
         const classAvgData = insights.trend.exams.map(e => e.avgNet);
         const bestMap = {};
@@ -424,17 +709,17 @@
         const datasets = [{
           label: 'Sınıf Ortalaması',
           data: classAvgData,
-          borderColor: '#3B82F6',
-          backgroundColor: 'rgba(59,130,246,0.12)',
-          borderWidth: 3, fill: true, tension: 0.4,
-          pointRadius: 5, pointHoverRadius: 7, pointBackgroundColor: '#3B82F6',
+          borderColor: '#2563EB',
+          backgroundColor: 'rgba(37, 99, 235, 0.10)',
+          borderWidth: 3, fill: true, tension: 0.35,
+          pointRadius: 5, pointHoverRadius: 7, pointBackgroundColor: '#2563EB',
         }];
         if (insights.trend.bestStudent) {
           datasets.push({
             label: `En Başarılı: ${insights.trend.bestStudent.firstName} ${insights.trend.bestStudent.lastName}`,
             data: bestData,
             borderColor: '#0F766E',
-            borderWidth: 2, borderDash: [5, 5], tension: 0.4, spanGaps: true,
+            borderWidth: 2, borderDash: [5, 5], tension: 0.35, spanGaps: true,
             pointRadius: 4, pointBackgroundColor: '#0F766E',
           });
         }
@@ -444,21 +729,26 @@
         const capEl = document.getElementById('growth-caption');
         if (insights.trend.growthPct != null) {
           const dir = insights.trend.growthPct >= 0 ? 'gelişim' : 'gerileme';
-          capEl.textContent = `📈 Sınıf genelinde son ${insights.trend.exams.length} denemede %${Math.abs(insights.trend.growthPct)} ${dir} gözlemlendi.`;
+          capEl.textContent = `📈 Seçili kapsamda son ${insights.trend.exams.length} denemede %${Math.abs(insights.trend.growthPct)} ${dir} gözlemlendi.`;
         } else {
           capEl.textContent = '';
         }
-      } else if (trendCanvas) {
-        trendCanvas.closest('.chart-box').innerHTML = '<p class="text-muted">Grafik için en az 2 deneme sonucu gerekir.</p>';
+      } else if (trendBox) {
+        trendBox.innerHTML = '<p class="text-muted" style="padding:20px;text-align:center">Grafik için en az 2 deneme sonucu gerekir.</p>';
       }
 
-      // ---- Konu Başarı Haritası ----
+      // ---- Konu Başarı Haritası (Kazanımdan Ödeve Köprülü) ----
       const heatEl = document.getElementById('heatmap-list');
       if (insights.topicHeatmap && insights.topicHeatmap.length) {
         heatEl.innerHTML = insights.topicHeatmap.map(t => {
           const cls = t.successRate < 50 ? 'hm-red' : t.successRate < 70 ? 'hm-yellow' : 'hm-green';
-          const icon = t.successRate < 50 ? '🔴' : t.successRate < 70 ? '🟡' : '🟢';
-          return `<div class="heatmap-row"><span class="heatmap-topic">${subjectName(t.subjectKey)} - ${escapeHtml(t.kazanim)}</span><span class="heatmap-score ${cls}">${icon} %${t.successRate}</span></div>`;
+          return `<div class="heatmap-row">
+            <span class="heatmap-topic"><b>${escapeHtml(subjectName(t.subjectKey))}</b> · ${escapeHtml(t.kazanim)}</span>
+            <div class="heatmap-actions">
+              <span class="heatmap-score ${cls}">%${t.successRate}</span>
+              <button type="button" class="btn btn-secondary btn-sm" data-assign-kazanim="${escapeHtml(t.kazanim)}" data-assign-subject="${escapeHtml(t.subjectKey)}">🎯 Ödev ver</button>
+            </div>
+          </div>`;
         }).join('');
       } else {
         heatEl.innerHTML = '<p class="text-muted">Cevap anahtarlı (optik) bir deneme olmadığı için konu haritası henüz oluşturulamıyor.</p>';
@@ -467,17 +757,19 @@
 
       // ---- Risk Haritası (Başarı Yönü matrisi) ----
       if (riskScatterChart) { riskScatterChart.destroy(); riskScatterChart = null; }
-      const scatterCanvas = document.getElementById('risk-scatter-chart');
+      const scatterBox = document.getElementById('risk-scatter-box');
       const allRadarPoints = [...insights.radar.rising, ...insights.radar.attention, ...insights.radar.fluctuating];
-      if (scatterCanvas && allRadarPoints.length) {
+      if (scatterBox && allRadarPoints.length) {
+        scatterBox.innerHTML = '<canvas id="risk-scatter-chart"></canvas>';
+        const scatterCanvas = document.getElementById('risk-scatter-chart');
         const toPoints = list => list.map(s => ({ x: s.delta, y: s.latestNet, name: `${s.firstName} ${s.lastName}`, id: s.id }));
         riskScatterChart = new Chart(scatterCanvas, {
           type: 'scatter',
           data: {
             datasets: [
-              { label: '🚀 Yükselişte', data: toPoints(insights.radar.rising), backgroundColor: '#10b981', pointRadius: 7, pointHoverRadius: 9 },
-              { label: '⚠️ Takip Gerekli', data: toPoints(insights.radar.attention), backgroundColor: '#EF4444', pointRadius: 7, pointHoverRadius: 9 },
-              { label: '〰️ Dalgalı', data: toPoints(insights.radar.fluctuating), backgroundColor: '#F59E0B', pointRadius: 7, pointHoverRadius: 9 },
+              { label: '🚀 Yükselişte', data: toPoints(insights.radar.rising), backgroundColor: '#16A34A', pointRadius: 7, pointHoverRadius: 9 },
+              { label: '⚠️ Takip Gerekli', data: toPoints(insights.radar.attention), backgroundColor: '#DC2626', pointRadius: 7, pointHoverRadius: 9 },
+              { label: '〰️ Dalgalı', data: toPoints(insights.radar.fluctuating), backgroundColor: '#D97706', pointRadius: 7, pointHoverRadius: 9 },
             ],
           },
           options: {
@@ -489,21 +781,21 @@
               openStudentDetail(point.id, point.name);
             },
             plugins: {
-              legend: { labels: { color: '#cbd5e1', usePointStyle: true, padding: 16 } },
+              legend: { labels: { color: '#475569', usePointStyle: true, padding: 14, font: { weight: '600' } } },
               tooltip: {
-                backgroundColor: 'rgba(11, 16, 34, 0.95)', titleColor: '#fff', bodyColor: '#cbd5e1',
-                borderColor: 'rgba(139, 92, 246, 0.4)', borderWidth: 1, padding: 12, cornerRadius: 10,
+                backgroundColor: '#0B1530', titleColor: '#fff', bodyColor: '#E2E8F0',
+                padding: 12, cornerRadius: 10,
                 callbacks: { label: (ctx) => `${ctx.raw.name}: net değişimi ${ctx.raw.x > 0 ? '+' : ''}${ctx.raw.x}, güncel net ${ctx.raw.y}` },
               },
             },
             scales: {
-              x: { title: { display: true, text: 'Net Değişimi', color: '#94a3b8' }, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
-              y: { title: { display: true, text: 'Güncel Net Seviyesi', color: '#94a3b8' }, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+              x: { title: { display: true, text: 'Net Değişimi', color: '#475569', font: { weight: '700' } }, ticks: { color: '#64748B' }, grid: { color: '#E2E8F0' } },
+              y: { title: { display: true, text: 'Güncel Net Seviyesi', color: '#475569', font: { weight: '700' } }, ticks: { color: '#64748B' }, grid: { color: '#E2E8F0' } },
             },
           },
         });
-      } else if (scatterCanvas) {
-        scatterCanvas.closest('.risk-chart-box').innerHTML = '<p class="text-muted">Yeterli veri birikince burada görünecek.</p>';
+      } else if (scatterBox) {
+        scatterBox.innerHTML = '<p class="text-muted" style="padding:20px;text-align:center">Yeterli veri birikince burada görünecek.</p>';
       }
 
       // ---- Öğrenci Radarı ----
@@ -564,104 +856,461 @@
       }
     }
 
-    function renderMessagePage(students, className) {
-      // Sınıf seçici eskiden birleşik metni ("8/A, 8/B") TEK, etkileşimsiz
-      // bir <option> olarak gösteriyordu - çok-sınıflı/sınıf öğretmenliği
-      // olan bir öğretmen için gerçek bir seçim değildi. Ödevler sayfasının
-      // (assignment-class) ZATEN DOĞRU deseniyle - öğrencilerden türetilmiş
-      // benzersiz sınıf listesi - değiştirildi (bkz. Faz 2 planı, madde F).
-      const classSelect = document.getElementById('message-class-select');
-      const classNames = [...new Set((students || []).map(s => s.class_name).filter(Boolean))].sort();
-      classSelect.innerHTML = classNames.length
-        ? classNames.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')
-        : `<option>${escapeHtml(className || '-')}</option>`;
-
-      const studentSelect = document.getElementById('message-student-select');
-      const sorted = [...(students || [])].sort((a, b) =>
-        (a.first_name + ' ' + a.last_name).localeCompare(b.first_name + ' ' + b.last_name, 'tr'));
-      studentSelect.innerHTML = '<option value="">Bir öğrenci seçin...</option>' +
-        sorted.map(s => `<option value="${s.id}">${escapeHtml(s.first_name + ' ' + s.last_name)}</option>`).join('');
+    // ============================================================
+    // FAZ 2 & 4: ALT SEKMELER (Deneme/Müfredat & OMR)
+    // ============================================================
+    function switchExamsHubTab(tabKey) {
+      document.querySelectorAll('[data-exam-tab]').forEach(b => b.classList.toggle('active', b.dataset.examTab === tabKey));
+      const pRes = document.getElementById('exams-pane-results');
+      const pCmp = document.getElementById('exams-pane-compare');
+      const pCur = document.getElementById('exams-pane-curriculum');
+      if (pRes) pRes.style.display = tabKey === 'results' ? '' : 'none';
+      if (pCmp) pCmp.style.display = tabKey === 'compare' ? '' : 'none';
+      if (pCur) pCur.style.display = tabKey === 'curriculum' ? '' : 'none';
+      if (tabKey === 'curriculum') initCurriculumExplorer();
     }
 
-    async function sendCustomMessage() {
-      const studentId = Number(document.getElementById('message-student-select').value);
-      const text = document.getElementById('message-text').value.trim();
-      const statusEl = document.getElementById('message-send-status');
-      if (!studentId) { statusEl.textContent = '❌ Lütfen bir öğrenci seçin.'; return; }
-      if (!text) { statusEl.textContent = '❌ Lütfen bir mesaj yazın.'; return; }
-      statusEl.textContent = 'Gönderiliyor...';
+    async function initCurriculumExplorer() {
+      const subjSel = document.getElementById('curr-subject-select');
+      const gradeSel = document.getElementById('curr-grade-select');
+      if (!subjSel) return;
+      if (!omrMetaCache) {
+        try { omrMetaCache = await fetch('/api/teacher/omr/meta').then(r => r.json()); } catch (_) { omrMetaCache = { subjects: [] }; }
+      }
+      if (!subjSel.options.length) {
+        const subs = omrMetaCache.subjects || [];
+        subjSel.innerHTML = subs.map(s => `<option value="${s.id}" data-code="${escapeHtml(s.code || '')}">${escapeHtml(s.name)}</option>`).join('');
+        // Öğretmenin kendi branşını varsayılan seç
+        if (currentMe && currentMe.subject) {
+          const q = currentMe.subject.toLocaleLowerCase('tr');
+          const hit = subs.find(s => (s.name || '').toLocaleLowerCase('tr').includes(q.slice(0, 4)));
+          if (hit) subjSel.value = String(hit.id);
+        }
+        // Öğretmenin sınıflarından baskın kademeyi seç
+        const firstCls = (allStudents[0] && allStudents[0].class_name) || '';
+        const gm = /^\s*(\d+)/.exec(firstCls);
+        if (gm && gradeSel) gradeSel.value = gm[1];
+      }
+      await loadCurriculumExplorer();
+    }
+
+    async function loadCurriculumExplorer() {
+      const subjSel = document.getElementById('curr-subject-select');
+      const gradeSel = document.getElementById('curr-grade-select');
+      const body = document.getElementById('curriculum-explorer-body');
+      if (!subjSel || !gradeSel || !body) return;
+      const subjectId = Number(subjSel.value);
+      const subjectNameText = (subjSel.options[subjSel.selectedIndex] || {}).textContent || '';
+      const gradeLevel = gradeSel.value;
+      if (!subjectId) { body.innerHTML = '<p class="text-muted">Ders bulunamadı.</p>'; return; }
+      body.innerHTML = '<p class="text-muted">Konu ve kazanımlar yükleniyor…</p>';
       try {
-        const res = await fetch('/api/teacher/message', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ studentId, message: text }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Gönderilemedi.');
-        statusEl.textContent = '✅ Mesaj gönderildi.';
-        document.getElementById('message-text').value = '';
-      } catch (err) {
-        statusEl.textContent = '❌ ' + err.message;
+        const resp = await fetch(`/api/teacher/omr/curriculum-topics?subjectId=${subjectId}&gradeLevel=${encodeURIComponent(gradeLevel)}`).then(r => r.json());
+        const konular = resp.konular || [];
+        if (!konular.length) {
+          body.innerHTML = '<p class="text-muted">Bu ders ve sınıf düzeyi için kayıtlı müfredat konusu bulunamadı.</p>';
+          return;
+        }
+        body.innerHTML = konular.map(t => {
+          const kazList = t.kazanimlar || [];
+          return `<details class="card" style="margin-bottom:10px;padding:14px 16px" open>
+            <summary style="cursor:pointer;font-weight:800;color:var(--tc-navy);display:flex;justify-content:space-between;align-items:center;gap:10px;list-style:none">
+              <span>📘 ${escapeHtml(t.konu_adi)} <small style="color:var(--tc-muted);font-weight:600">(${kazList.length} kazanım)</small></span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap" onclick="event.stopPropagation()">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="startOmrFromCurriculum(${subjectId}, '${escapeHtml(gradeLevel)}', '${escapeHtml(t.konu_adi).replace(/'/g, '&#39;')}')">📷 Kazanım Testi Oluştur</button>
+                <button type="button" class="btn btn-primary btn-sm" data-assign-kazanim="${escapeHtml(t.konu_adi)}" data-assign-subject-id="${subjectId}" data-assign-subject="${escapeHtml(subjectNameText)}">🎯 Ödev Ver</button>
+              </div>
+            </summary>
+            ${kazList.length ? `<ul style="margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--tc-text);display:flex;flex-direction:column;gap:6px">
+              ${kazList.map(k => `<li><b>${escapeHtml(k.kazanim_kodu || '')}</b> ${escapeHtml(k.kazanim_adi || '')}</li>`).join('')}
+            </ul>` : ''}
+          </details>`;
+        }).join('');
+      } catch (e) {
+        body.innerHTML = '<p class="text-muted">Müfredat bilgileri alınamadı.</p>';
       }
     }
 
-    // ---- Ödevler ----
+    function startOmrFromCurriculum(subjectId, gradeLevel, topicName) {
+      window._omrPendingPreset = { subjectId, gradeLevel, topicName, title: `${topicName} Kazanım Testi` };
+      showPage('omr');
+      renderOmrDefinePage();
+    }
+
+    function switchOmrTab(tab) {
+      document.querySelectorAll('[data-omr-tab]').forEach(b => b.classList.toggle('active', b.dataset.omrTab === tab));
+      const pList = document.getElementById('omr-pane-list');
+      const pCreate = document.getElementById('omr-pane-create');
+      if (pList) pList.style.display = tab === 'list' ? '' : 'none';
+      if (pCreate) pCreate.style.display = tab === 'create' ? '' : 'none';
+    }
+
+    // ============================================================
+    // FAZ 5: İLETİŞİM (Tekil / Toplu / Grup / Veli) & REHBER SINIFIM
+    // ============================================================
+    function switchMessageHubTab(tab) {
+      document.querySelectorAll('[data-msg-tab]').forEach(b => b.classList.toggle('active', b.dataset.msgTab === tab));
+      const pSend = document.getElementById('msg-pane-send');
+      const pHome = document.getElementById('msg-pane-homeroom');
+      if (pSend) pSend.style.display = tab === 'send' ? '' : 'none';
+      if (pHome) pHome.style.display = tab === 'homeroom' ? '' : 'none';
+      if (tab === 'homeroom') initHomeroomOverviewPane();
+    }
+
+    function setMessageTargetMode(mode, btn) {
+      messageTargetMode = mode;
+      if (mode !== 'custom') customTargetStudentIds = [];
+      document.querySelectorAll('#msg-target-pills .filter-pill').forEach(b => b.classList.toggle('active', b === btn || b.dataset.target === mode));
+      const singleWrap = document.getElementById('msg-single-student-wrap');
+      if (singleWrap) singleWrap.style.display = mode === 'single' ? '' : 'none';
+      updateMessageRecipientPreview();
+    }
+
+    function getStudentsForMessageScope() {
+      const cls = (document.getElementById('message-class-select') || {}).value || '';
+      const inCls = cls ? (allStudents || []).filter(s => s.class_name === cls) : (allStudents || []);
+      if (messageTargetMode === 'custom') return (allStudents || []).filter(s => customTargetStudentIds.includes(s.id));
+      if (messageTargetMode === 'class') return inCls;
+      if (messageTargetMode === 'rising') return inCls.filter(s => s.status === 'rising');
+      if (messageTargetMode === 'attention') return inCls.filter(s => s.status === 'attention');
+      const sid = Number((document.getElementById('message-student-select') || {}).value || 0);
+      return sid ? (allStudents || []).filter(s => s.id === sid) : [];
+    }
+
+    function updateMessageRecipientPreview() {
+      const prev = document.getElementById('msg-recipient-preview');
+      if (!prev) return;
+      if (messageTargetMode === 'single') { prev.style.display = 'none'; return; }
+      const list = getStudentsForMessageScope();
+      prev.style.display = '';
+      const names = list.slice(0, 5).map(s => `${s.first_name} ${s.last_name}`).join(', ');
+      prev.textContent = list.length
+        ? `👥 Seçili grupta ${list.length} öğrenciye gönderilecek: ${names}${list.length > 5 ? ` ve ${list.length - 5} öğrenci daha` : ''}.`
+        : '⚠️ Seçili şubede bu ölçüte uyan öğrenci bulunmuyor.';
+    }
+
+    function onMessageClassChange() {
+      const cls = (document.getElementById('message-class-select') || {}).value || '';
+      const studentSelect = document.getElementById('message-student-select');
+      if (!studentSelect) return;
+      const scoped = cls ? (allStudents || []).filter(s => s.class_name === cls) : (allStudents || []);
+      const sorted = [...scoped].sort((a, b) => (a.first_name + ' ' + a.last_name).localeCompare(b.first_name + ' ' + b.last_name, 'tr'));
+      studentSelect.innerHTML = '<option value="">Bir öğrenci seçin...</option>' +
+        sorted.map(s => `<option value="${s.id}">${escapeHtml(s.first_name + ' ' + s.last_name)} (${escapeHtml(s.school_number || '-')})</option>`).join('');
+      updateMessageRecipientPreview();
+    }
+
+    function renderMessagePage(students, className) {
+      const classSelect = document.getElementById('message-class-select');
+      if (!classSelect) return;
+      const classNames = [...new Set((students || []).map(s => s.class_name).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
+      classSelect.disabled = classNames.length <= 1;
+      classSelect.innerHTML = classNames.length
+        ? classNames.map(c => `<option value="${escapeHtml(c)}"${homeroomClass && c === homeroomClass ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')
+        : `<option value="">${escapeHtml(className || '-')}</option>`;
+      onMessageClassChange();
+
+      // Rehber Sınıfım sekmesi: sınıf seçici doldur
+      const hrSel = document.getElementById('homeroom-overview-class');
+      if (hrSel) {
+        hrSel.innerHTML = classNames.map(c => `<option value="${escapeHtml(c)}"${homeroomClass && c === homeroomClass ? ' selected' : ''}>${escapeHtml(c)}${homeroomClass === c ? ' (Rehber Sınıfım)' : ''}</option>`).join('');
+      }
+    }
+
+    function applyMessageTemplate(kind) {
+      const ta = document.getElementById('message-text');
+      if (!ta) return;
+      const templates = {
+        congrats: 'Son deneme sınavındaki güzel yükselişini ve gayretini tebrik ederim! Bu düzenli çalışma temposunu koruyarak çok daha iyi sonuçlara ulaşacağına inanıyorum. 👏',
+        support: 'Son denemedeki sonuçlar moralini bozmasın; eksik kazanımları birlikte tespit ettik. Kısa konu tekrarı ve düzenli soru çözümüyle hızla toparlayacağız, sana güveniyorum! 💪',
+        homework: 'Sistem üzerinden tanımlanan haftalık tekrar ödevini son teslim tarihinden önce tamamlamayı unutma. Takıldığın soruları derste birlikte çözebiliriz. 📋',
+        exam: 'Son deneme sınavı sonuçların açıklandı. Yanlış ve boş bıraktığın soruları mutlaka inceleyip konu eksiklerini not almanı rica ediyorum. 📝',
+      };
+      ta.value = templates[kind] || '';
+      ta.focus();
+    }
+
+    window.openTargetedMessageForStudents = function ({ className, studentIds, kazanim }) {
+      showPage('message');
+      switchMessageHubTab('send');
+      const clsSel = document.getElementById('message-class-select');
+      if (clsSel && className) { clsSel.value = className; onMessageClassChange(); }
+      customTargetStudentIds = studentIds || [];
+      messageTargetMode = 'custom';
+      document.querySelectorAll('#msg-target-pills .filter-pill').forEach(b => b.classList.remove('active'));
+      const singleWrap = document.getElementById('msg-single-student-wrap');
+      if (singleWrap) singleWrap.style.display = 'none';
+      updateMessageRecipientPreview();
+      const ta = document.getElementById('message-text');
+      if (ta && kazanim) {
+        ta.value = `Merhaba, son sınavda "${kazanim}" kazanımında eksiklerimiz olduğunu fark ettim. Bu konuyu kısa bir tekrar edip ilgili soruları yeniden çözmeni öneriyorum.`;
+      }
+    };
+
+    function openQuickMessageForCurrentStudent() {
+      const s = currentStudentDetailData && currentStudentDetailData.student;
+      if (!s) return;
+      showPage('message');
+      switchMessageHubTab('send');
+      setMessageTargetMode('single');
+      const clsSel = document.getElementById('message-class-select');
+      const cls = s.className || s.class_name;
+      if (clsSel && cls) { clsSel.value = cls; onMessageClassChange(); }
+      const stSel = document.getElementById('message-student-select');
+      if (stSel) stSel.value = String(s.id);
+      const ta = document.getElementById('message-text');
+      if (ta) ta.focus();
+    }
+
+    async function sendCustomMessage() {
+      const text = document.getElementById('message-text').value.trim();
+      const notifyParents = !!(document.getElementById('message-notify-parents') && document.getElementById('message-notify-parents').checked);
+      const statusEl = document.getElementById('message-send-status');
+      const btn = document.getElementById('btn-send-custom-msg');
+      if (!text) { statusEl.textContent = '❌ Lütfen bir mesaj yazın.'; return; }
+
+      const payload = { message: text, notifyParents };
+      if (messageTargetMode === 'single') {
+        const studentId = Number(document.getElementById('message-student-select').value);
+        if (!studentId) { statusEl.textContent = '❌ Lütfen bir öğrenci seçin.'; return; }
+        payload.studentId = studentId;
+      } else {
+        const targets = getStudentsForMessageScope();
+        if (!targets.length) { statusEl.textContent = '❌ Seçili grupta öğrenci yok.'; return; }
+        payload.studentIds = targets.map(s => s.id);
+      }
+
+      statusEl.textContent = 'Gönderiliyor…';
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/teacher/message', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gönderilemedi.');
+        const pNote = data.parentCount ? ` (+ ${data.parentCount} veliye bildirim iletildi)` : '';
+        statusEl.textContent = `✅ ${data.sentCount || 1} öğrenciye mesaj gönderildi${pNote}.`;
+        document.getElementById('message-text').value = '';
+      } catch (err) {
+        statusEl.textContent = '❌ ' + err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function initHomeroomOverviewPane() {
+      const sel = document.getElementById('homeroom-overview-class');
+      const cls = (sel && sel.value) || homeroomClass || ((allStudents[0] && allStudents[0].class_name) || '');
+      await loadHomeroomOverview(cls);
+    }
+
+    async function loadHomeroomOverview(cls) {
+      const body = document.getElementById('homeroom-overview-body');
+      const addBtn = document.getElementById('homeroom-add-btn');
+      if (!body) return;
+      if (!cls) { body.innerHTML = '<p class="text-muted">Görüntülenecek şube bulunamadı.</p>'; return; }
+      if (addBtn) addBtn.style.display = (homeroomClass && homeroomClass === cls) ? '' : 'none';
+      body.innerHTML = '<p class="text-muted">Sınıf rehberlik verileri yükleniyor…</p>';
+      try {
+        const d = await fetch(`/api/teacher/homeroom/overview?class_name=${encodeURIComponent(cls)}`).then(r => r.json());
+        if (d.error) throw new Error(d.error);
+        const stList = d.students || [];
+        const missedAny = stList.filter(s => s.missedExams > 0).length;
+        let html = `
+          <div class="summary-tile-grid" style="margin-bottom:14px">
+            <div class="summary-tile"><div class="label">Şube Mevcudu</div><div class="value">${stList.length} öğrenci</div></div>
+            <div class="summary-tile"><div class="label">Kademe Denemesi</div><div class="value">${d.totalExams} sınav · ${missedAny ? `<span style="color:#B45309">${missedAny} eksik katılımlı</span>` : 'Tam katılım'}</div></div>
+            <div class="summary-tile"><div class="label">Aktif Ödevler</div><div class="value">${d.totalAssignments} ödev</div></div>
+            <div class="summary-tile"><div class="label">Bağlı Veli Hesabı</div><div class="value">${d.parentLinkedCount} / ${stList.length}</div></div>
+          </div>
+          <div class="ranked-table-wrapper">
+            <table class="ranked-table">
+              <thead>
+                <tr>
+                  <th>No</th><th>Öğrenci</th><th>Deneme Katılımı</th><th>Son / Ort. Net</th>
+                  <th>Ödev Tamamlama</th><th>Veli Hesabı</th><th>Gözlem Notu</th><th style="text-align:right">İşlem</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${stList.map(s => `
+                  <tr data-open-student data-student-id="${s.id}" data-student-name="${escapeHtml(s.name)}">
+                    <td>${escapeHtml(s.schoolNumber || '-')}</td>
+                    <td><strong style="color:var(--tc-navy)">${escapeHtml(s.name)}</strong></td>
+                    <td>${s.enteredExams}/${s.totalExams} ${s.missedExams > 0 ? `<span class="status-badge fluctuating">${s.missedExams} girmedi</span>` : '<span class="status-badge rising">Tam</span>'}</td>
+                    <td><b>${s.latestNet != null ? s.latestNet : '-'}</b> <span class="text-muted">/ ${s.avgNet != null ? s.avgNet : '-'}</span></td>
+                    <td>${d.totalAssignments ? `${s.assignmentsSubmitted}/${s.assignmentsTotal}` : '<span class="text-muted">-</span>'}</td>
+                    <td>${s.hasParent ? '<span class="status-badge rising">Bağlı</span>' : '<span class="status-badge attention">Yok</span>'}</td>
+                    <td>${s.notesCount ? `<span class="tc-note-tag">${s.notesCount} not</span>` : '<span class="text-muted">-</span>'}</td>
+                    <td style="text-align:right">
+                      <button type="button" class="btn-detail-sm" data-open-student data-student-id="${s.id}" data-student-name="${escapeHtml(s.name)}">Karne &amp; Not →</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+        body.innerHTML = html;
+      } catch (e) {
+        body.innerHTML = `<p class="text-muted">Rehber sınıf özeti alınamadı: ${escapeHtml(e.message)}</p>`;
+      }
+    }
+
+    // ---- Ödev Merkezi (Faz 3: Kokpit Taslakları + Kazanımdan Tek Tıkla Ödev + Filtreli Seçici) ----
     let approvedQuestionsCache = null;
 
-    async function renderAssignmentsPage() {
+    function openQuickAssignmentCreator() {
+      showPage('assignments');
+      renderAssignmentsPage().then(() => {
+        const card = document.getElementById('new-assignment-card');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
+    window.openTargetedAssignmentFromKazanim = async function ({ className, subjectKey, subjectId, kazanim }) {
+      pendingAssignmentPreset = { className, subjectKey, subjectId, kazanim };
+      showPage('assignments');
+      await renderAssignmentsPage();
+    };
+
+    async function renderAssignmentsPage(focusDraftId) {
       const container = document.getElementById('page-assignments');
       container.innerHTML = `<p class="text-muted">Yükleniyor...</p>`;
-      let list;
+      let list = [], drafts = [];
       try {
-        list = await fetch('/api/teacher/assignments').then(r => r.json());
+        const [aRes, dRes] = await Promise.all([
+          fetch('/api/teacher/assignments').then(r => r.json()),
+          fetch('/api/kokpit/taslaklar').then(r => r.ok ? r.json() : { taslaklar: [] }).catch(() => ({ taslaklar: [] })),
+        ]);
+        list = Array.isArray(aRes) ? aRes : [];
+        drafts = (dRes.taslaklar || []).filter(t => t.durum === 'taslak');
+        pendingDraftsCache = drafts;
+        updateActionBadges();
       } catch (e) {
         container.innerHTML = `<p class="text-muted">❌ Ödevler yüklenemedi.</p>`;
         return;
       }
-      const classNames = [...new Set((allStudents || []).map(s => s.class_name).filter(Boolean))].sort();
+      const classNames = [...new Set((allStudents || []).map(s => s.class_name).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
+
+      const draftsHtml = drafts.length ? `
+        <div class="card" style="margin-bottom:16px;border-color:#FCD34D !important;background:#FFFDF5 !important">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title"><span class="card-icon">🏫</span> Okul Yönetiminden Gelen Taslak Ödev Önerileri (${drafts.length})</h3>
+              <p class="text-muted" style="font-size:13px;margin-top:2px">Yönetim kokpitinden şube kazanım uyarılarına göre önerildi. Siz onaylayana kadar öğrencilere görünmez.</p>
+            </div>
+          </div>
+          <div id="kokpit-drafts-list">
+            ${drafts.map(t => `
+              <div class="tc-draft-card" id="draft-row-${t.id}" style="${focusDraftId === t.id ? 'box-shadow:0 0 0 3px rgba(247,162,27,.35)' : ''}">
+                <div style="flex:1;min-width:220px">
+                  <h4>${escapeHtml(t.baslik)}</h4>
+                  <p><b>${escapeHtml(t.sube)}</b> · ${escapeHtml(t.dersAd)} · Önerilen: ${t.soruSayisi || 10} soru</p>
+                  ${t.kazanimlar && t.kazanimlar.length ? `<p style="font-size:12px;margin-top:3px">🎯 Kazanım: ${t.kazanimlar.map(escapeHtml).join(', ')}</p>` : ''}
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <input type="date" id="draft-due-${t.id}" class="form-control" style="width:150px;font-size:12.5px" title="Son teslim tarihi (isteğe bağlı)">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="previewKokpitDraft(${t.id})">👁️ Soruları Gör</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="publishKokpitDraft(${t.id}, this)">✅ Onayla &amp; Yayınla</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="color:#B91C1C" onclick="rejectKokpitDraft(${t.id})">Reddet</button>
+                </div>
+              </div>`).join('')}
+          </div>
+        </div>` : '';
 
       container.innerHTML = `
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title"><span class="card-icon">📋</span> Ödevlerim</h3>
-          </div>
-          ${renderAssignmentsTable(list)}
-        </div>
-        <div class="card mt-2">
+        ${draftsHtml}
+        <div class="card" id="new-assignment-card">
           <div class="card-header"><h3 class="card-title"><span class="card-icon">➕</span> Yeni Ödev Oluştur</h3></div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:14px">
             <div>
-              <label class="form-label">Sınıf</label>
-              <select id="assignment-class" class="form-control">
+              <label class="form-label">Şube</label>
+              <select id="assignment-class" class="form-control" onchange="onAssignmentClassChange()">
                 ${classNames.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label class="form-label">Başlık</label>
-              <input type="text" id="assignment-title" class="form-control" placeholder="Örn: Kesirler Tekrar Ödevi">
+              <label class="form-label">Ödev Başlığı</label>
+              <input type="text" id="assignment-title" class="form-control" placeholder="Örn: Üslü İfadeler Telafi Ödevi">
             </div>
             <div>
-              <label class="form-label">Son Tarih (opsiyonel)</label>
+              <label class="form-label">Son Teslim Tarihi (opsiyonel)</label>
               <input type="date" id="assignment-due" class="form-control">
             </div>
           </div>
           <div class="mt-2">
-            <label class="form-label">Açıklama (opsiyonel)</label>
-            <textarea id="assignment-description" class="form-control" rows="2"></textarea>
+            <label class="form-label">Açıklama / Öğrenciye Not (opsiyonel)</label>
+            <textarea id="assignment-description" class="form-control" rows="2" placeholder="Örn: Yanlış yaptığınız soruların çözümlerini defterinize not alın."></textarea>
           </div>
 
           <div class="mt-2">
-            <label class="form-label">Ödev Modu</label>
+            <label class="form-label">Atama Modu</label>
             <select id="assignment-mode" class="form-control" onchange="onAssignmentModeChange()">
-              <option value="manual">📝 Manuel — soruları kendim seçerim</option>
-              <option value="auto">🎯 Otomatik — filtre veririm, sistem seçer (tüm sınıfa aynı sorular)</option>
-              <option value="smart">🧠 Akıllı — her öğrenciye kendi zayıf becerisine göre farklı sorular</option>
+              <option value="manual">📝 Manuel — Soru havuzundan kendim seçeceğim</option>
+              <option value="auto">🎯 Otomatik — Ders ve konuya göre sistem seçsin (tüm sınıfa aynı)</option>
+              <option value="smart">🧠 Akıllı — Her öğrenciye kendi zayıf kazanımına göre kişiselleştirilmiş</option>
             </select>
           </div>
 
           <div id="assignment-manual-fields" class="mt-2">
-            <label class="form-label">Sorular (onaylanmış soru bankasından)</label>
-            <button type="button" class="btn btn-secondary btn-sm" style="margin-bottom:8px" onclick="suggestAssignmentQuestions()">🤖 AI Önerisi</button>
-            <div id="assignment-question-picker" style="max-height:260px;overflow-y:auto;border:1px solid var(--bg-glass-border);border-radius:8px;padding:8px">
+            <div class="qb-toolbar">
+              <div class="qb-toolbar-title">
+                <span class="form-label" style="margin:0">Soru Havuzu</span>
+                <span id="qb-visible-count" class="text-muted"></span>
+                <span class="qb-selected-pill"><b id="qb-selected-count">0</b> seçili</span>
+              </div>
+              <div class="qb-toolbar-actions">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="clearAssignmentSelection()">Seçimi temizle</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="toggleAiAssignmentPanel()">🤖 AI ile Hazırla</button>
+              </div>
+            </div>
+            <div id="assignment-ai-panel" class="qb-ai-panel" style="display:none">
+              <div class="qb-ai-head">
+                <b>🤖 AI ile Hazırla</b>
+                <span class="text-muted">Onaylı havuzdan, istediğiniz zorluk dağılımıyla seçer. Yeni soru yazmaz; sonuç önizlemede açılır.</span>
+              </div>
+              <div class="qb-ai-grid">
+                <div>
+                  <label class="form-label">Ders</label>
+                  <select id="ai-subject" class="form-control" onchange="onAiSubjectChange()"></select>
+                </div>
+                <div>
+                  <label class="form-label">Konu (opsiyonel)</label>
+                  <select id="ai-topic" class="form-control" onchange="updateAiPoolInfo()"><option value="">Fark etmez</option></select>
+                </div>
+                <div class="qb-ai-counts">
+                  <label class="form-label">Kaç soru, hangi zorlukta?</label>
+                  <div class="qb-ai-count-row">
+                    <label class="qb-ai-count qb-diff-kolay">Kolay <input type="number" id="ai-cnt-kolay" class="form-control" min="0" max="50" value="3" oninput="updateAiTotal()"></label>
+                    <label class="qb-ai-count qb-diff-orta">Orta <input type="number" id="ai-cnt-orta" class="form-control" min="0" max="50" value="4" oninput="updateAiTotal()"></label>
+                    <label class="qb-ai-count qb-diff-zor">Zor <input type="number" id="ai-cnt-zor" class="form-control" min="0" max="50" value="3" oninput="updateAiTotal()"></label>
+                    <span class="qb-ai-total">= <b id="ai-total">10</b> soru</span>
+                  </div>
+                </div>
+              </div>
+              <div id="ai-pool-info" class="qb-ai-pool"></div>
+              <div class="qb-ai-opts">
+                <label><input type="checkbox" id="ai-weak" checked> Şubenin denemelerde zayıf kaldığı kazanımlara öncelik ver</label>
+                <label><input type="checkbox" id="ai-skip-used" checked> Bu şubeye daha önce verilen soruları kullanma</label>
+                <label><input type="checkbox" id="ai-unknown"> Sınıf düzeyi girilmemiş soruları da kullan</label>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary btn-sm" onclick="runAiAssignment(this)">✨ Soruları Hazırla ve Önizle</button>
+                <span id="ai-status" class="text-muted" style="font-size:12.5px"></span>
+              </div>
+            </div>
+            <div class="qb-filters">
+              <select id="qb-filter-grade" class="form-control" onchange="filterQuestionPicker()" title="Sınıf düzeyi - şube seçilince otomatik ayarlanır"><option value="">Tüm Sınıflar</option></select>
+              <select id="qb-filter-subject" class="form-control" onchange="filterQuestionPicker()"><option value="">Tüm Dersler</option></select>
+              <select id="qb-filter-diff" class="form-control" onchange="filterQuestionPicker()">
+                <option value="">Tüm Zorluklar</option><option value="kolay">Kolay</option><option value="orta">Orta</option><option value="zor">Zor</option><option value="yok">Zorluk girilmemiş</option>
+              </select>
+              <input type="search" id="qb-filter-search" class="form-control" placeholder="Kod, konu, kazanım ara…" oninput="filterQuestionPicker()">
+              <label class="qb-check"><input type="checkbox" id="qb-filter-unknown" onchange="filterQuestionPicker()"> Sınıfı belirsizleri de göster</label>
+              <label class="qb-check"><input type="checkbox" id="qb-filter-selected" onchange="filterQuestionPicker()"> Yalnızca seçilenler</label>
+            </div>
+            <div id="assignment-question-picker" class="qb-grid">
               <p class="text-muted">Yükleniyor...</p>
             </div>
             <div id="assignment-ai-note" class="text-muted" style="margin-top:6px;font-size:12px"></div>
@@ -692,7 +1341,7 @@
           </div>
 
           <div id="assignment-smart-fields" class="mt-2" style="display:none">
-            <p class="text-muted" style="font-size:12px">Her öğrenciye, o dersteki (varsa) en zayıf becerisine göre KİŞİYE ÖZEL, farklı sorular verilir - henüz hiç veri olmayan öğrenciler için rastgele sorularla başlanır.</p>
+            <p class="text-muted" style="font-size:12.5px">Her öğrenciye, o dersteki en zayıf becerisine göre kişiye özel sorular atanır.</p>
             <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));gap:14px">
               <div>
                 <label class="form-label">Ders</label>
@@ -705,12 +1354,117 @@
             </div>
           </div>
 
-          <button class="btn btn-primary mt-2" onclick="createAssignment()">Ödevi Oluştur</button>
-          <div id="assignment-create-status" class="text-muted" style="margin-top:10px;font-size:13px"></div>
+          <div style="display:flex;align-items:center;gap:12px;margin-top:14px">
+            <button type="button" class="btn btn-primary" onclick="openAssignmentPreview()">👁️ Önizle ve Yayınla</button>
+            <span id="assignment-create-status" class="text-muted" style="font-size:13px"></span>
+          </div>
+        </div>
+
+        <div class="card mt-2">
+          <div class="card-header">
+            <h3 class="card-title"><span class="card-icon">📋</span> Yayınlanan Ödevlerim (${list.length})</h3>
+          </div>
+          ${renderAssignmentsTable(list)}
         </div>
         <div id="assignment-results-card"></div>
       `;
-      loadQuestionPicker();
+
+      await loadQuestionPicker();
+
+      if (pendingAssignmentPreset) {
+        const p = pendingAssignmentPreset;
+        pendingAssignmentPreset = null;
+        const clsSel = document.getElementById('assignment-class');
+        if (clsSel && p.className && [...clsSel.options].some(o => o.value === p.className)) clsSel.value = p.className;
+        const titleInp = document.getElementById('assignment-title');
+        if (titleInp && p.kazanim) titleInp.value = `${p.kazanim} — Telafi Ödevi`;
+        const descInp = document.getElementById('assignment-description');
+        if (descInp && p.kazanim) descInp.value = `"${p.kazanim}" kazanımındaki eksikleri pekiştirmek için hazırlanan çalışma.`;
+        const modeSel = document.getElementById('assignment-mode');
+        if (modeSel) {
+          modeSel.value = 'auto';
+          await populateAssignmentSubjectSelects();
+          onAssignmentModeChange();
+          const autoSub = document.getElementById('assignment-auto-subject');
+          if (autoSub) {
+            if (p.subjectId && [...autoSub.options].some(o => Number(o.value) === p.subjectId)) {
+              autoSub.value = String(p.subjectId);
+            } else if (p.subjectKey) {
+              const disp = subjectName(p.subjectKey).toLocaleLowerCase('tr');
+              const opt = [...autoSub.options].find(o => o.textContent.toLocaleLowerCase('tr').includes(disp.slice(0, 4)));
+              if (opt) autoSub.value = opt.value;
+            }
+            onAssignmentAutoSubjectChange();
+            const autoTopic = document.getElementById('assignment-auto-topic');
+            if (autoTopic && p.kazanim) {
+              const q = p.kazanim.toLocaleLowerCase('tr').slice(0, 12);
+              const tOpt = [...autoTopic.options].find(o => o.textContent.toLocaleLowerCase('tr').includes(q));
+              if (tOpt) autoTopic.value = tOpt.value;
+            }
+          }
+        }
+        const card = document.getElementById('new-assignment-card');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    async function previewKokpitDraft(tid) {
+      try {
+        const t = await fetch(`/api/kokpit/taslaklar/${tid}`).then(r => r.json());
+        document.getElementById('list-modal-title').textContent = `${t.baslik} · Önizleme`;
+        const qHtml = (t.sorular && t.sorular.length)
+          ? `<ul style="padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:6px">${t.sorular.map(q => `<li><b>${escapeHtml(q.kod || '#' + q.id)}</b> — ${escapeHtml(q.metin || (q.gorsel ? '(Görselli soru)' : ''))}</li>`).join('')}</ul>`
+          : `<p class="text-muted">Bu taslak otomatik modda ${t.soruSayisi || 10} soru seçecek şekilde hazırlandı.</p>`;
+        document.getElementById('list-modal-body').innerHTML = `
+          <p style="font-size:13.5px;white-space:pre-line">${escapeHtml(t.aciklama || '')}</p>
+          ${t.kazanimlar && t.kazanimlar.length ? `<p style="font-size:13px"><b>Kazanımlar:</b> ${t.kazanimlar.map(escapeHtml).join('; ')}</p>` : ''}
+          <div style="margin-top:10px">${qHtml}</div>`;
+        document.getElementById('list-modal-overlay').classList.add('active');
+      } catch (e) {
+        alert('Taslak detayı alınamadı.');
+      }
+    }
+
+    async function publishKokpitDraft(tid, btn) {
+      if (btn) btn.disabled = true;
+      try {
+        const t = await fetch(`/api/kokpit/taslaklar/${tid}`).then(r => r.json());
+        const dueInp = document.getElementById(`draft-due-${tid}`);
+        const dueDate = dueInp && dueInp.value ? dueInp.value : null;
+        const hasManual = t.sorular && t.sorular.length > 0;
+        const payload = {
+          mode: hasManual ? 'manual' : 'auto',
+          className: t.sube,
+          title: t.baslik,
+          description: t.aciklama || '',
+          dueDate,
+        };
+        if (hasManual) payload.questionIds = t.sorular.map(q => q.id);
+        else { payload.subjectId = t.subjectId; payload.questionCount = t.soruSayisi || 10; }
+        const r = await fetch('/api/teacher/assignments', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Yayınlanamadı.');
+        await fetch(`/api/kokpit/taslaklar/${tid}/durum`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ durum: 'yayinlandi', odevId: data.id }),
+        });
+        await renderAssignmentsPage();
+      } catch (e) {
+        alert('Taslak yayınlanamadı: ' + e.message);
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function rejectKokpitDraft(tid) {
+      if (!confirm('Bu taslak ödev önerisini reddetmek istiyor musunuz?')) return;
+      await fetch(`/api/kokpit/taslaklar/${tid}/durum`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ durum: 'reddedildi' }),
+      });
+      await renderAssignmentsPage();
     }
 
     function onAssignmentModeChange() {
@@ -768,118 +1522,543 @@
       return html;
     }
 
+    // ---- Soru seçici: kartlar, filtreler, AI ile Hazırla ve yayın öncesi önizleme ----
+    // assignmentSelection: seçilen soruların SIRALI listesi ("native:ID" | "drive:REF");
+    // ödev bu sırayla yayınlanır. assignmentAiReasons: AI'nın her soru için gerekçesi.
+    let assignmentSelection = [];
+    let assignmentAiReasons = {};
+    let assignmentPreviewState = null;
+    const QB_DIFF_LABEL = { kolay: 'Kolay', orta: 'Orta', zor: 'Zor' };
+
+    function qbValue(q) {
+      return q.value || (q.kaynak === 'drive_havuzu' ? `drive:${q.driveReferansId}` : `native:${q.id}`);
+    }
+    function qbFind(value) {
+      return (approvedQuestionsCache || []).find(q => qbValue(q) === value) || null;
+    }
+    function qbClassGrade() {
+      const cls = (document.getElementById('assignment-class') || {}).value || '';
+      const m = /^\s*(\d{1,2})/.exec(cls);
+      return m ? m[1] : '';
+    }
+    function qbDiffBadge(d) {
+      return `<span class="qb-diff qb-diff-${d || 'yok'}">${d ? QB_DIFF_LABEL[d] : 'Zorluk ?'}</span>`;
+    }
+    function qbMedia(q, big) {
+      if (q && q.imageUrl) {
+        return `<img src="${escapeHtml(q.imageUrl)}" loading="lazy" alt="${escapeHtml(q.displayCode || '')}" class="${big ? 'qb-prev-img' : 'qb-card-img'}" onerror="this.outerHTML='<div class=&quot;qb-noimg&quot;>Görsel yüklenemedi</div>'">`;
+      }
+      if (q && q.questionText) {
+        const t = big ? q.questionText : q.questionText.slice(0, 220) + (q.questionText.length > 220 ? '…' : '');
+        return `<div class="${big ? 'qb-prev-text' : 'qb-card-text'}">${escapeHtml(t)}</div>`;
+      }
+      return '<div class="qb-noimg">Önizleme yok</div>';
+    }
+    function qbTopicLine(q) {
+      const parts = [];
+      if (q.kazanimKodu) parts.push(`🎯 ${escapeHtml(q.kazanimKodu)}${q.kazanimAdi ? ' ' + escapeHtml(q.kazanimAdi) : ''}`);
+      else if (q.topicName) parts.push(escapeHtml(q.topicName));
+      return parts.join(' ');
+    }
+
     async function loadQuestionPicker() {
       const picker = document.getElementById('assignment-question-picker');
       try {
-        if (!approvedQuestionsCache) {
-          approvedQuestionsCache = await fetch('/api/teacher/question-bank/approved').then(r => r.json());
-        }
+        // Her açılışta taze liste: yeni onaylanan / pasife alınan sorular görünsün.
+        approvedQuestionsCache = await fetch('/api/teacher/question-bank/approved').then(r => r.json());
+        if (!Array.isArray(approvedQuestionsCache)) throw new Error('liste yok');
         // Bolum 7/9: Drive havuzu yapilandirilmis ama su an erisilemiyorsa
-        // (gecici Sheets/Drive hatasi) ogretmene sessizce eksik bir liste
-        // gostermek yerine acikca uyariyoruz - islem tamamen DURMUYOR,
-        // sadece o an icin yalnizca native sorular gorunuyor olabilir.
+        // ogretmene sessizce eksik bir liste gostermek yerine acikca uyariyoruz.
         let driveWarningHtml = '';
         try {
           const driveStatus = await fetch('/api/admin/soru-havuzu-drive/status').then(r => r.json());
           if (driveStatus.configured && driveStatus.last_error) {
-            driveWarningHtml = `<p style="color:#fbbf24;font-size:12px;margin-bottom:8px">⚠️ Drive havuzuna şu an ulaşılamıyor, yalnızca yerel sorular gösteriliyor.</p>`;
+            driveWarningHtml = `<p class="qb-grid-msg" style="color:#B45309">⚠️ Drive havuzuna şu an ulaşılamıyor, yalnızca yerel sorular gösteriliyor.</p>`;
           }
         } catch (_e) {
           // durum kontrolu basarisiz olsa bile secim ekrani calismaya devam etmeli
         }
 
         if (!approvedQuestionsCache.length) {
-          picker.innerHTML = driveWarningHtml + '<p class="text-muted">Henüz onaylanmış soru yok - önce yönetici soru bankasından soru onaylamalı.</p>';
+          picker.innerHTML = driveWarningHtml + '<p class="qb-grid-msg text-muted">Henüz onaylanmış soru yok - önce yönetici soru bankasından soru onaylamalı.</p>';
           return;
         }
-        // Kaynak ayrimi (edupusula-drive-entegrasyon-prompt.md bolum 5): checkbox
-        // value'su "native:<id>" ya da "drive:<referansId>" seklinde kodlanir -
-        // createAssignment() bunu iki ayri listeye (questionIds/driveQuestionIds)
-        // ayristirir. Ogretmen icin kaynak kucuk bir rozetle gosterilir, secim
-        // deneyimi aksi halde AYNI tek liste.
+        const subjFilter = document.getElementById('qb-filter-subject');
+        if (subjFilter) {
+          const subs = [...new Set(approvedQuestionsCache.map(q => q.subjectName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
+          subjFilter.innerHTML = '<option value="">Tüm Dersler</option>' + subs.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+        }
+        const gradeFilter = document.getElementById('qb-filter-grade');
+        if (gradeFilter) {
+          const grades = [...new Set(approvedQuestionsCache.map(q => q.gradeLevel).filter(Boolean).map(String))]
+            .sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
+          gradeFilter.innerHTML = '<option value="">Tüm Sınıflar</option>' + grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}. sınıf</option>`).join('');
+        }
+        const known = new Set(approvedQuestionsCache.map(qbValue));
+        assignmentSelection = assignmentSelection.filter(v => known.has(v));
+
         picker.innerHTML = driveWarningHtml + approvedQuestionsCache.map(q => {
-          const value = q.kaynak === 'drive_havuzu' ? `drive:${q.driveReferansId}` : `native:${q.id}`;
-          const badge = q.kaynak === 'drive_havuzu' ? ' <span style="color:var(--text-muted);font-size:11px">☁️ Havuz</span>' : '';
+          const value = qbValue(q);
+          const searchBlob = `${q.displayCode || ''} ${q.subjectName || ''} ${q.topicName || ''} ${q.kazanimKodu || ''} ${q.kazanimAdi || ''} ${q.questionText || ''}`.toLocaleLowerCase('tr');
+          const src = q.kaynak === 'drive_havuzu' ? '<span class="qb-tag" title="Soru Merkezi havuzu">☁️ Havuz</span>' : '';
           return `
-          <label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px">
-            <input type="checkbox" value="${value}" class="assignment-question-checkbox">
-            <span>${escapeHtml(q.displayCode)} — ${escapeHtml(q.subjectName || '-')}${q.hasImage && !q.questionText ? ' (görsel soru)' : ''}${badge}</span>
-          </label>
-        `;
-        }).join('');
+          <div class="qb-card" data-value="${escapeHtml(value)}" data-subj="${escapeHtml(q.subjectName || '')}" data-grade="${escapeHtml(String(q.gradeLevel || ''))}" data-diff="${escapeHtml(q.difficulty || 'yok')}" data-q="${escapeHtml(searchBlob)}">
+            <div class="qb-card-media" onclick="openQuestionPreview(this.closest('.qb-card').dataset.value)" title="Büyüt">${qbMedia(q, false)}</div>
+            <label class="qb-card-body">
+              <span class="qb-card-head">
+                <input type="checkbox" value="${escapeHtml(value)}" class="assignment-question-checkbox" onchange="toggleAssignmentQuestion(this)">
+                <b>${escapeHtml(q.displayCode || '-')}</b>
+              </span>
+              <span class="qb-card-tags">
+                ${qbDiffBadge(q.difficulty)}
+                <span class="qb-tag">${escapeHtml(q.subjectName || '-')}</span>
+                <span class="qb-tag">${q.gradeLevel ? escapeHtml(String(q.gradeLevel)) + '. sınıf' : 'Sınıf ?'}</span>
+                ${src}
+              </span>
+              <span class="qb-card-topic">${qbTopicLine(q)}</span>
+            </label>
+          </div>`;
+        }).join('') + '<p id="qb-empty" class="qb-grid-msg text-muted" style="display:none"></p>';
+        syncAssignmentCheckboxes();
+        onAssignmentClassChange();
       } catch (e) {
-        picker.innerHTML = '<p class="text-muted">❌ Sorular yüklenemedi.</p>';
+        picker.innerHTML = '<p class="qb-grid-msg text-muted">❌ Sorular yüklenemedi.</p>';
       }
     }
 
-    async function suggestAssignmentQuestions() {
-      const className = document.getElementById('assignment-class').value;
+    // Şube seçilince ("7/A" -> 7) liste YALNIZCA o sınıf düzeyine süzülür. Havuzda
+    // o düzeyde soru yoksa filtre "Tüm Sınıflar"a kaçmaz; boş liste ve açıklama görünür.
+    function onAssignmentClassChange() {
+      const g = qbClassGrade();
+      const gradeSel = document.getElementById('qb-filter-grade');
+      if (gradeSel) {
+        if (g && ![...gradeSel.options].some(o => o.value === g)) {
+          gradeSel.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(g)}">${escapeHtml(g)}. sınıf (soru yok)</option>`);
+        }
+        gradeSel.value = g;
+      }
+      filterQuestionPicker();
+      populateAiSubjects();
+    }
+
+    function syncAssignmentCheckboxes() {
+      const sel = new Set(assignmentSelection);
+      document.querySelectorAll('.assignment-question-checkbox').forEach(el => {
+        el.checked = sel.has(el.value);
+        const card = el.closest('.qb-card');
+        if (card) card.classList.toggle('is-selected', el.checked);
+      });
+      updateSelectedQuestionCount();
+    }
+
+    function toggleAssignmentQuestion(cb) {
+      if (cb.checked) {
+        if (!assignmentSelection.includes(cb.value)) assignmentSelection.push(cb.value);
+      } else {
+        assignmentSelection = assignmentSelection.filter(v => v !== cb.value);
+      }
+      const card = cb.closest('.qb-card');
+      if (card) card.classList.toggle('is-selected', cb.checked);
+      updateSelectedQuestionCount();
+    }
+
+    function setAssignmentSelection(values) {
+      assignmentSelection = [...new Set(values)];
+      syncAssignmentCheckboxes();
+      filterQuestionPicker();
+    }
+
+    function clearAssignmentSelection() {
+      assignmentAiReasons = {};
+      setAssignmentSelection([]);
       const note = document.getElementById('assignment-ai-note');
-      note.textContent = 'Öneri alınıyor...';
+      if (note) note.textContent = '';
+    }
+
+    function updateSelectedQuestionCount() {
+      const cntEl = document.getElementById('qb-selected-count');
+      if (cntEl) cntEl.textContent = String(assignmentSelection.length);
+    }
+
+    function filterQuestionPicker() {
+      const subj = ((document.getElementById('qb-filter-subject') || {}).value || '').trim();
+      const grade = ((document.getElementById('qb-filter-grade') || {}).value || '').trim();
+      const diff = ((document.getElementById('qb-filter-diff') || {}).value || '').trim();
+      const unknownToo = !!(document.getElementById('qb-filter-unknown') || {}).checked;
+      const onlySel = !!(document.getElementById('qb-filter-selected') || {}).checked;
+      const q = ((document.getElementById('qb-filter-search') || {}).value || '').trim().toLocaleLowerCase('tr');
+      const sel = new Set(assignmentSelection);
+      let total = 0;
+      let shown = 0;
+      document.querySelectorAll('#assignment-question-picker .qb-card').forEach(row => {
+        total++;
+        const okSubj = !subj || row.dataset.subj === subj;
+        const okGrade = !grade || row.dataset.grade === grade || (!row.dataset.grade && unknownToo);
+        const okDiff = !diff || row.dataset.diff === diff;
+        const okQ = !q || (row.dataset.q || '').includes(q);
+        const okSel = !onlySel || sel.has(row.dataset.value);
+        const vis = okSubj && okGrade && okDiff && okQ && okSel;
+        row.style.display = vis ? '' : 'none';
+        if (vis) shown++;
+      });
+      const cnt = document.getElementById('qb-visible-count');
+      if (cnt) cnt.textContent = total ? `${shown} / ${total} soru gösteriliyor` : '';
+      const empty = document.getElementById('qb-empty');
+      if (empty) {
+        empty.style.display = total && !shown ? '' : 'none';
+        empty.textContent = grade && !approvedQuestionsCache.some(x => String(x.gradeLevel || '') === grade)
+          ? `Havuzda ${grade}. sınıf düzeyinde onaylı soru yok. Sınıf filtresini değiştirebilir ya da "Sınıfı belirsizleri de göster"i açabilirsiniz.`
+          : 'Bu filtrelere uyan soru yok.';
+      }
+    }
+
+    function openQuestionPreview(value) {
+      const q = qbFind(value);
+      if (!q) return;
+      const selected = assignmentSelection.includes(value);
+      document.getElementById('list-modal-title').textContent = q.displayCode || 'Soru';
+      document.getElementById('list-modal-body').innerHTML = `
+        <div class="qb-prev-meta">${qbDiffBadge(q.difficulty)}
+          <span class="qb-tag">${escapeHtml(q.subjectName || '-')}</span>
+          <span class="qb-tag">${q.gradeLevel ? escapeHtml(String(q.gradeLevel)) + '. sınıf' : 'Sınıf ?'}</span>
+        </div>
+        ${q.topicName ? `<p style="font-size:13px;margin:6px 0 0"><b>Konu:</b> ${escapeHtml(q.topicName)}</p>` : ''}
+        ${q.kazanimKodu ? `<p style="font-size:13px;margin:4px 0 0"><b>Kazanım:</b> ${escapeHtml(q.kazanimKodu)} ${escapeHtml(q.kazanimAdi || '')}</p>` : ''}
+        <div class="qb-prev-box">${qbMedia(q, true)}</div>
+        <div style="display:flex;justify-content:flex-end;margin-top:12px">
+          <button type="button" class="btn ${selected ? 'btn-secondary' : 'btn-primary'} btn-sm" onclick="toggleQuestionFromPreview('${escapeHtml(value)}')">${selected ? 'Seçimden çıkar' : '✓ Ödeve ekle'}</button>
+        </div>`;
+      document.getElementById('list-modal-overlay').classList.add('active');
+    }
+
+    function toggleQuestionFromPreview(value) {
+      if (assignmentSelection.includes(value)) assignmentSelection = assignmentSelection.filter(v => v !== value);
+      else assignmentSelection.push(value);
+      syncAssignmentCheckboxes();
+      closeListModal();
+    }
+
+    // ---- AI ile Hazırla ----
+    function toggleAiAssignmentPanel() {
+      const p = document.getElementById('assignment-ai-panel');
+      if (!p) return;
+      p.style.display = p.style.display === 'none' ? '' : 'none';
+      if (p.style.display === '') { populateAiSubjects(); updateAiTotal(); }
+    }
+
+    function qbGradePool() {
+      const g = qbClassGrade();
+      const unknownToo = !!(document.getElementById('ai-unknown') || {}).checked;
+      return (approvedQuestionsCache || []).filter(q => !g || String(q.gradeLevel || '') === g || (!q.gradeLevel && unknownToo));
+    }
+
+    function populateAiSubjects() {
+      const sel = document.getElementById('ai-subject');
+      if (!sel || !approvedQuestionsCache) return;
+      const prev = sel.value;
+      const subs = [...new Set(qbGradePool().map(q => q.subjectName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
+      sel.innerHTML = subs.length
+        ? subs.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')
+        : '<option value="">Bu sınıf için soru yok</option>';
+      if (subs.includes(prev)) sel.value = prev;
+      onAiSubjectChange();
+    }
+
+    function onAiSubjectChange() {
+      const subj = (document.getElementById('ai-subject') || {}).value || '';
+      const topicSel = document.getElementById('ai-topic');
+      if (topicSel) {
+        const topics = [...new Set(qbGradePool().filter(q => q.subjectName === subj).map(q => q.topicName).filter(Boolean))]
+          .sort((a, b) => a.localeCompare(b, 'tr'));
+        topicSel.innerHTML = '<option value="">Fark etmez</option>' + topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+      }
+      updateAiPoolInfo();
+    }
+
+    function updateAiPoolInfo() {
+      const box = document.getElementById('ai-pool-info');
+      if (!box) return;
+      const subj = (document.getElementById('ai-subject') || {}).value || '';
+      const topic = (document.getElementById('ai-topic') || {}).value || '';
+      const pool = qbGradePool().filter(q => q.subjectName === subj && (!topic || q.topicName === topic));
+      const c = { kolay: 0, orta: 0, zor: 0, yok: 0 };
+      pool.forEach(q => { c[q.difficulty || 'yok']++; });
+      const g = qbClassGrade();
+      box.innerHTML = subj
+        ? `Havuzda ${g ? g + '. sınıf ' : ''}${escapeHtml(subj)}${topic ? ' · ' + escapeHtml(topic) : ''}: ${qbDiffBadge('kolay')} ${c.kolay} ${qbDiffBadge('orta')} ${c.orta} ${qbDiffBadge('zor')} ${c.zor}${c.yok ? ` ${qbDiffBadge(null)} ${c.yok}` : ''}`
+        : '';
+    }
+
+    function updateAiTotal() {
+      const n = id => Math.max(0, Number((document.getElementById(id) || {}).value) || 0);
+      const el = document.getElementById('ai-total');
+      if (el) el.textContent = String(n('ai-cnt-kolay') + n('ai-cnt-orta') + n('ai-cnt-zor'));
+    }
+
+    async function runAiAssignment(btn) {
+      const status = document.getElementById('ai-status');
+      const className = document.getElementById('assignment-class').value;
+      const subjectName = (document.getElementById('ai-subject') || {}).value || '';
+      const n = id => Math.max(0, Number((document.getElementById(id) || {}).value) || 0);
+      const counts = { kolay: n('ai-cnt-kolay'), orta: n('ai-cnt-orta'), zor: n('ai-cnt-zor') };
+      if (!className) { status.textContent = '❌ Önce şube seçin.'; return; }
+      if (!subjectName) { status.textContent = '❌ Ders seçin.'; return; }
+      if (!(counts.kolay + counts.orta + counts.zor)) { status.textContent = '❌ En az bir soru sayısı girin.'; return; }
+      if (assignmentSelection.length && !confirm(`Şu an ${assignmentSelection.length} soru seçili. AI seçimi bunların yerine geçsin mi?`)) return;
+      status.textContent = 'Sorular seçiliyor…';
+      if (btn) btn.disabled = true;
       try {
         const res = await fetch('/api/teacher/ai/generate-assignment', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ className }),
+          body: JSON.stringify({
+            className, subjectName, counts,
+            topicName: (document.getElementById('ai-topic') || {}).value || null,
+            prioritizeWeak: document.getElementById('ai-weak').checked,
+            skipUsed: document.getElementById('ai-skip-used').checked,
+            includeUnknownGrade: document.getElementById('ai-unknown').checked,
+          }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Öneri alınamadı.');
-        // /api/teacher/ai/generate-assignment sadece native_db sorularini
-        // onerir (bkz. edupusula-drive-entegrasyon-prompt.md bolum 8 -
-        // Drive havuzunun akilli/AI onerisine entegrasyonu ayri bir faz) -
-        // "drive:" ile baslayan checkbox'lar bu oneriyle hic eslesmez, oldugu
-        // gibi (secili olmayan) birakilir.
-        document.querySelectorAll('.assignment-question-checkbox').forEach(el => {
-          const isNative = el.value.startsWith('native:');
-          el.checked = isNative && data.suggestedQuestionIds.includes(Number(el.value.slice('native:'.length)));
-        });
-        note.textContent = '🤖 ' + data.note;
+        if (!res.ok) throw new Error(data.error || 'Seçim yapılamadı.');
+        if (!data.selected.length) throw new Error('Bu ayarlarla uygun soru bulunamadı. Zorluk sayılarını ya da konu seçimini değiştirin.');
+        assignmentAiReasons = {};
+        data.selected.forEach(s => { assignmentAiReasons[s.value] = s.reason; });
+        // Ders filtresini seçilen derse çek ki işaretli kartlar listede görünsün.
+        const subjFilter = document.getElementById('qb-filter-subject');
+        if (subjFilter && [...subjFilter.options].some(o => o.value === subjectName)) subjFilter.value = subjectName;
+        setAssignmentSelection(data.selected.map(s => s.value));
+        status.textContent = '';
+        document.getElementById('assignment-ai-note').textContent = '🤖 ' + data.note;
+        const titleInp = document.getElementById('assignment-title');
+        if (titleInp && !titleInp.value.trim()) titleInp.value = `${subjectName} Ödevi`;
+        await openAssignmentPreview();
       } catch (err) {
-        note.textContent = '❌ ' + err.message;
+        status.textContent = '❌ ' + err.message;
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
-    async function createAssignment() {
-      const className = document.getElementById('assignment-class').value;
-      const title = document.getElementById('assignment-title').value.trim();
-      const description = document.getElementById('assignment-description').value.trim();
-      const dueDate = document.getElementById('assignment-due').value;
+    // ---- Yayın öncesi önizleme ----
+    function readAssignmentForm() {
       const mode = document.getElementById('assignment-mode').value;
-      const statusEl = document.getElementById('assignment-create-status');
-
-      if (!className) { statusEl.textContent = '❌ Sınıf seçin.'; return; }
-      if (!title) { statusEl.textContent = '❌ Başlık girin.'; return; }
-
-      const payload = { className, title, description, dueDate, mode };
-      if (mode === 'manual') {
-        const checked = [...document.querySelectorAll('.assignment-question-checkbox:checked')].map(el => el.value);
-        payload.questionIds = checked.filter(v => v.startsWith('native:')).map(v => Number(v.slice('native:'.length)));
-        payload.driveQuestionIds = checked.filter(v => v.startsWith('drive:')).map(v => v.slice('drive:'.length));
-        if (!payload.questionIds.length && !payload.driveQuestionIds.length) { statusEl.textContent = '❌ En az bir soru seçin.'; return; }
-      } else if (mode === 'auto') {
-        payload.subjectId = Number(document.getElementById('assignment-auto-subject').value) || null;
-        payload.topicId = Number(document.getElementById('assignment-auto-topic').value) || null;
-        payload.difficulty = document.getElementById('assignment-auto-difficulty').value || null;
-        payload.questionCount = Number(document.getElementById('assignment-auto-count').value) || 0;
-        if (!payload.subjectId) { statusEl.textContent = '❌ Ders seçin.'; return; }
-        if (!payload.questionCount) { statusEl.textContent = '❌ Soru sayısı girin.'; return; }
-      } else { // smart
-        payload.subjectId = Number(document.getElementById('assignment-smart-subject').value) || null;
-        payload.questionCount = Number(document.getElementById('assignment-smart-count').value) || 0;
-        if (!payload.subjectId) { statusEl.textContent = '❌ Ders seçin.'; return; }
-        if (!payload.questionCount) { statusEl.textContent = '❌ Soru sayısı girin.'; return; }
+      const base = {
+        className: document.getElementById('assignment-class').value,
+        title: document.getElementById('assignment-title').value.trim(),
+        description: document.getElementById('assignment-description').value.trim(),
+        dueDate: document.getElementById('assignment-due').value,
+        mode,
+      };
+      if (mode === 'auto') {
+        base.subjectId = Number(document.getElementById('assignment-auto-subject').value) || null;
+        base.topicId = Number(document.getElementById('assignment-auto-topic').value) || null;
+        base.difficulty = document.getElementById('assignment-auto-difficulty').value || null;
+        base.questionCount = Number(document.getElementById('assignment-auto-count').value) || 0;
+      } else if (mode === 'smart') {
+        base.subjectId = Number(document.getElementById('assignment-smart-subject').value) || null;
+        base.questionCount = Number(document.getElementById('assignment-smart-count').value) || 0;
       }
+      return base;
+    }
 
-      statusEl.textContent = 'Oluşturuluyor...';
+    async function openAssignmentPreview() {
+      const statusEl = document.getElementById('assignment-create-status');
+      const form = readAssignmentForm();
+      if (!form.className) { statusEl.textContent = '❌ Şube seçin.'; return; }
+      if (form.mode === 'manual') {
+        if (!assignmentSelection.length) { statusEl.textContent = '❌ En az bir soru seçin (ya da "AI ile Hazırla"yı kullanın).'; return; }
+        assignmentPreviewState = { form, shared: [...assignmentSelection], students: null };
+      } else {
+        if (!form.subjectId) { statusEl.textContent = '❌ Ders seçin.'; return; }
+        if (!form.questionCount) { statusEl.textContent = '❌ Soru sayısı girin.'; return; }
+        statusEl.textContent = 'Sorular hazırlanıyor…';
+        try {
+          const res = await fetch('/api/teacher/assignments/preview', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Önizleme alınamadı.');
+          assignmentPreviewState = { form, shared: data.shared, students: data.students };
+        } catch (err) {
+          statusEl.textContent = '❌ ' + err.message;
+          return;
+        }
+      }
+      statusEl.textContent = '';
+      renderAssignmentPreview();
+    }
+
+    function ensureAssignmentPreviewModal() {
+      let ov = document.getElementById('assign-preview-overlay');
+      if (ov) return ov;
+      document.body.insertAdjacentHTML('beforeend', `
+        <div class="modal-overlay" id="assign-preview-overlay">
+          <div class="modal qb-preview-modal">
+            <div class="modal-header">
+              <h2 id="assign-preview-title">Ödev Önizleme</h2>
+              <button type="button" class="modal-close" onclick="closeAssignmentPreview()">✕</button>
+            </div>
+            <div class="modal-body" id="assign-preview-body"></div>
+            <div class="qb-preview-footer">
+              <input type="text" id="assign-preview-name" class="form-control" placeholder="Ödev başlığı" oninput="document.getElementById('assignment-title').value=this.value">
+              <span id="assign-preview-status" class="text-muted" style="font-size:12.5px"></span>
+              <button type="button" class="btn btn-secondary" onclick="closeAssignmentPreview()">← Düzenlemeye dön</button>
+              <button type="button" class="btn btn-primary" id="assign-preview-publish" onclick="publishPreviewedAssignment(this)">✅ Onayla &amp; Yayınla</button>
+            </div>
+          </div>
+        </div>`);
+      ov = document.getElementById('assign-preview-overlay');
+      ov.addEventListener('click', e => { if (e.target === ov) closeAssignmentPreview(); });
+      return ov;
+    }
+
+    function closeAssignmentPreview() {
+      const ov = document.getElementById('assign-preview-overlay');
+      if (ov) ov.classList.remove('active');
+    }
+
+    function qbSummaryHtml(values) {
+      const c = { kolay: 0, orta: 0, zor: 0, yok: 0 };
+      const topics = {};
+      values.forEach(v => {
+        const q = qbFind(v) || {};
+        c[q.difficulty || 'yok']++;
+        const k = q.kazanimKodu || q.topicName || 'Konu belirtilmemiş';
+        topics[k] = (topics[k] || 0) + 1;
+      });
+      const topicHtml = Object.entries(topics).sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => `<span class="qb-tag">${escapeHtml(k)} · ${n}</span>`).join(' ');
+      return `
+        <div class="qb-summary">
+          <div class="qb-summary-row"><b>${values.length} soru</b>
+            ${qbDiffBadge('kolay')} ${c.kolay} ${qbDiffBadge('orta')} ${c.orta} ${qbDiffBadge('zor')} ${c.zor}${c.yok ? ` ${qbDiffBadge(null)} ${c.yok}` : ''}
+          </div>
+          <div class="qb-summary-row qb-summary-topics">${topicHtml}</div>
+        </div>`;
+    }
+
+    function renderAssignmentPreview() {
+      const st = assignmentPreviewState;
+      if (!st) return;
+      ensureAssignmentPreviewModal();
+      const modeName = { manual: 'Manuel', auto: 'Otomatik', smart: 'Akıllı (kişiye özel)' }[st.form.mode];
+      document.getElementById('assign-preview-title').textContent = `Ödev Önizleme · ${st.form.className} · ${modeName}`;
+      document.getElementById('assign-preview-name').value = st.form.title || '';
+      document.getElementById('assign-preview-status').textContent = '';
+      const body = document.getElementById('assign-preview-body');
+      if (st.shared) {
+        body.innerHTML = qbSummaryHtml(st.shared) + (st.shared.length ? st.shared.map((v, i) => {
+          const q = qbFind(v) || { displayCode: v };
+          const reason = assignmentAiReasons[v];
+          return `
+          <div class="qb-prev-item">
+            <div class="qb-prev-item-head">
+              <span class="qb-prev-no">${i + 1}</span>
+              <b>${escapeHtml(q.displayCode || v)}</b> ${qbDiffBadge(q.difficulty)}
+              <span class="qb-card-topic">${qbTopicLine(q)}</span>
+              <span class="qb-prev-actions">
+                <button type="button" class="btn btn-secondary btn-sm" title="Yukarı" ${i === 0 ? 'disabled' : ''} onclick="movePreviewQuestion(${i},-1)">↑</button>
+                <button type="button" class="btn btn-secondary btn-sm" title="Aşağı" ${i === st.shared.length - 1 ? 'disabled' : ''} onclick="movePreviewQuestion(${i},1)">↓</button>
+                <button type="button" class="btn btn-secondary btn-sm" title="Aynı ders ve zorlukta başka bir soru getir" onclick="replacePreviewQuestion(${i})">↻ Değiştir</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="color:#B91C1C" title="Ödevden çıkar" onclick="removePreviewQuestion(${i})">✕</button>
+              </span>
+            </div>
+            ${reason ? `<div class="qb-prev-reason">🤖 ${escapeHtml(reason)}</div>` : ''}
+            <div class="qb-prev-box">${qbMedia(q, true)}</div>
+          </div>`;
+        }).join('') : '<p class="text-muted">Önizlemede soru kalmadı.</p>');
+      } else {
+        const all = st.students.flatMap(s => s.values);
+        body.innerHTML = `<p class="text-muted" style="font-size:13px">Her öğrenciye kendi zayıf kazanımına göre farklı sorular gider. Aşağıdaki setler aynen yayınlanır.</p>`
+          + qbSummaryHtml(all)
+          + st.students.map(s => `
+            <details class="qb-student-set">
+              <summary><b>${escapeHtml(s.name)}</b> · ${s.values.length} soru</summary>
+              <div class="qb-student-grid">
+                ${s.values.map(v => {
+                  const q = qbFind(v) || { displayCode: v };
+                  return `<div class="qb-mini" onclick="openQuestionPreview('${escapeHtml(v)}')">${qbMedia(q, false)}<span><b>${escapeHtml(q.displayCode || v)}</b> ${qbDiffBadge(q.difficulty)}</span></div>`;
+                }).join('')}
+              </div>
+            </details>`).join('');
+      }
+      document.getElementById('assign-preview-overlay').classList.add('active');
+    }
+
+    function syncPreviewToSelection() {
+      const st = assignmentPreviewState;
+      if (st && st.form.mode === 'manual') setAssignmentSelection(st.shared);
+    }
+
+    function movePreviewQuestion(i, d) {
+      const arr = assignmentPreviewState.shared;
+      const j = i + d;
+      if (j < 0 || j >= arr.length) return;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+      syncPreviewToSelection();
+      renderAssignmentPreview();
+    }
+
+    function removePreviewQuestion(i) {
+      assignmentPreviewState.shared.splice(i, 1);
+      syncPreviewToSelection();
+      renderAssignmentPreview();
+    }
+
+    // Aynı ders + aynı zorluk + şubenin sınıf düzeyinden, ödevde olmayan bir soru;
+    // önce aynı kazanım, sonra aynı konu tercih edilir.
+    function replacePreviewQuestion(i) {
+      const arr = assignmentPreviewState.shared;
+      const cur = qbFind(arr[i]);
+      if (!cur) { alert('Bu sorunun bilgisi bulunamadı.'); return; }
+      const g = qbClassGrade();
+      const inSet = new Set(arr);
+      const cands = (approvedQuestionsCache || []).filter(q =>
+        !inSet.has(qbValue(q)) && q.subjectName === cur.subjectName && (q.difficulty || null) === (cur.difficulty || null)
+        && (!g || String(q.gradeLevel || '') === g || (!q.gradeLevel && !cur.gradeLevel)));
+      if (!cands.length) { alert('Aynı ders ve zorlukta başka uygun soru kalmadı.'); return; }
+      const rank = q => (cur.kazanimKodu && q.kazanimKodu === cur.kazanimKodu) ? 0 : (cur.topicName && q.topicName === cur.topicName) ? 1 : 2;
+      const best = Math.min(...cands.map(rank));
+      const pool = cands.filter(q => rank(q) === best);
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      const nv = qbValue(pick);
+      delete assignmentAiReasons[arr[i]];
+      assignmentAiReasons[nv] = best === 0 ? 'Değiştirildi: aynı kazanım ve zorluk' : best === 1 ? 'Değiştirildi: aynı konu ve zorluk' : 'Değiştirildi: aynı ders ve zorluk';
+      arr[i] = nv;
+      syncPreviewToSelection();
+      renderAssignmentPreview();
+    }
+
+    async function publishPreviewedAssignment(btn) {
+      const st = assignmentPreviewState;
+      const statusEl = document.getElementById('assign-preview-status');
+      const title = document.getElementById('assign-preview-name').value.trim();
+      if (!title) { statusEl.textContent = '❌ Başlık girin.'; document.getElementById('assign-preview-name').focus(); return; }
+      const payload = { ...readAssignmentForm(), mode: st.form.mode, className: st.form.className, title };
+      if (st.shared) {
+        if (!st.shared.length) { statusEl.textContent = '❌ Ödevde soru kalmadı.'; return; }
+        payload.questionValues = st.shared;
+        if (payload.mode === 'auto') payload.questionCount = st.shared.length;
+      } else {
+        payload.smartSets = Object.fromEntries(st.students.map(s => [String(s.id), s.values]));
+      }
+      if (btn) btn.disabled = true;
+      statusEl.textContent = 'Yayınlanıyor…';
       try {
         const res = await fetch('/api/teacher/assignments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Ödev oluşturulamadı.');
+        closeAssignmentPreview();
+        assignmentPreviewState = null;
+        assignmentSelection = [];
+        assignmentAiReasons = {};
         await renderAssignmentsPage();
       } catch (err) {
         statusEl.textContent = '❌ ' + err.message;
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
@@ -992,9 +2171,9 @@
       const topicCard = document.getElementById('topic-card');
       if (data.topicStats && data.topicStats.length) {
         topicCard.style.display = '';
-        let th = '<div class="table-wrapper"><table class="simple-table"><tr><th>Konu</th><th>Başarı %</th><th>D/Y/B</th></tr>';
+        let th = '<div class="table-wrapper"><table class="simple-table"><tr><th>Konu / Kazanım</th><th>Başarı %</th><th>D/Y/B</th><th style="text-align:right">Aksiyon</th></tr>';
         data.topicStats.slice(0, 15).forEach(t => {
-          th += `<tr><td>${escapeHtml(t.kazanim)}</td><td>${t.successRate}%</td><td>${t.correct}/${t.wrong}/${t.blank}</td></tr>`;
+          th += `<tr><td>${escapeHtml(t.kazanim)}</td><td><b>%${t.successRate}</b></td><td>${t.correct}/${t.wrong}/${t.blank}</td><td style="text-align:right"><button type="button" class="btn btn-secondary btn-sm" data-assign-kazanim="${escapeHtml(t.kazanim)}" data-assign-subject="${escapeHtml(t.subjectKey || '')}">🎯 Ödev ver</button></td></tr>`;
         });
         th += '</table></div>';
         document.getElementById('topic-stats').innerHTML = th;
@@ -1737,21 +2916,34 @@
       const initials = getInitials(s.firstName, s.lastName);
       const avatarGradient = getAvatarGradient(s.id);
 
-      // Hero Kartı
       let rankText = data.classRank ? `🏆 Sınıf ${data.classRank.rank}.sı (${data.classRank.classSize} Öğrenci Arasında)` : 'Kayıtlı Öğrenci';
+      const todayStr = new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+      const mySubjKey = data.mySubject || null;
 
       let html = `
+        <!-- Yazdırma / A4 Veli Görüşme Raporu Üst Başlığı -->
+        <div class="tc-print-header">
+          <div>
+            <strong style="font-size:18px;color:#0B1530">EduPusula · Veli Görüşme ve Öğrenci Gelişim Raporu</strong>
+            <div style="font-size:12.5px;color:#475569;margin-top:2px">${escapeHtml(s.firstName + ' ' + s.lastName)} · Sınıf: ${escapeHtml(s.className || '-')} · No: ${escapeHtml(s.schoolNumber || '-')}</div>
+          </div>
+          <div style="text-align:right;font-size:12px;color:#475569">
+            <div>Tarih: ${todayStr}</div>
+            <div>Öğretmen: ${escapeHtml((currentMe && currentMe.displayName) || '')}</div>
+          </div>
+        </div>
+
         <!-- Öğrenci Üst Profil Bannerı -->
         <div class="modal-student-hero">
           <div class="hero-profile">
-            <div class="hero-avatar" style="background:${avatarGradient}">${initials}</div>
+            <div class="hero-avatar">${initials}</div>
             <div class="hero-info">
               <h2>${escapeHtml(s.firstName + ' ' + s.lastName)}</h2>
               <div class="hero-meta">
                 <span class="hero-badge-pill">No: ${s.schoolNumber || '-'}</span>
                 <span>${escapeHtml(s.className || (overviewData && overviewData.className) || '')}</span>
                 <span>•</span>
-                <span style="color:#fbbf24;font-weight:700">${rankText}</span>
+                <span style="color:#FDE68A;font-weight:700">${rankText}</span>
               </div>
             </div>
           </div>
@@ -1759,7 +2951,7 @@
           <div class="hero-metrics">
             <div class="hero-metric-tile">
               <div class="label">Son Deneme Neti</div>
-              <div class="value" style="color:#2dd4bf">${last ? last.totalNet : '-'}</div>
+              <div class="value">${last ? last.totalNet : '-'}</div>
             </div>
             <div class="hero-metric-tile">
               <div class="label">Ortalama Net</div>
@@ -1767,17 +2959,17 @@
             </div>
             <div class="hero-metric-tile">
               <div class="label">En Yüksek Net</div>
-              <div class="value" style="color:#34d399">${data.bestNet != null ? data.bestNet : '-'}</div>
+              <div class="value">${data.bestNet != null ? data.bestNet : '-'}</div>
             </div>
             <div class="hero-metric-tile">
               <div class="label">Pusula Skoru</div>
-              <div class="value" style="color:#c084fc">${(data.scoreBreakdown && data.scoreBreakdown.overall != null) ? data.scoreBreakdown.overall + '/100' : '-'}</div>
+              <div class="value">${(data.scoreBreakdown && data.scoreBreakdown.overall != null) ? data.scoreBreakdown.overall + '/100' : '-'}</div>
             </div>
           </div>
         </div>
 
-        <div style="display:flex;justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0">
-          <span class="text-muted" style="font-size:12px">📄 Öğrenci Karnesi (Genel + Kazanım):</span>
+        <div class="tc-no-print" style="display:flex;justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0">
+          <span class="text-muted" style="font-size:12px">📄 Öğrenci Karnesi İndir:</span>
           ${_omrDownloadLinks('karne', { studentId })}
         </div>
 
@@ -1817,6 +3009,22 @@
             <div class="card-header"><h4 class="card-title">🧭 Başarı Pusulası (4 Kadran)</h4></div>
             ${renderCompass(data.compass)}
           </div>
+
+          <!-- Faz 6: Öğretmen Gözlem Notları & Veli Görüşme Kaydı -->
+          <div class="card mt-2">
+            <div class="card-header"><h4 class="card-title">📝 Öğretmen Gözlem &amp; Veli Görüşme Notları</h4></div>
+            <div id="student-notes-list">${renderStudentNotesListHtml(data.teacherNotes || [], s.id)}</div>
+            <div class="tc-no-print mt-2" style="display:grid;grid-template-columns:160px minmax(0,1fr) auto;gap:8px;align-items:start">
+              <select id="sd-note-category" class="form-control">
+                <option value="Akademik">📚 Akademik</option>
+                <option value="Ödev & Takip">📋 Ödev &amp; Takip</option>
+                <option value="Motivasyon">💪 Motivasyon</option>
+                <option value="Veli Görüşmesi">🤝 Veli Görüşmesi</option>
+              </select>
+              <input type="text" id="sd-note-input" class="form-control" maxlength="500" placeholder="Öğrenci hakkında gözlem veya veli görüşme notu ekleyin…">
+              <button type="button" class="btn btn-primary" onclick="saveStudentTeacherNote(${s.id})">Not Ekle</button>
+            </div>
+          </div>
         </div>
 
         <!-- ============ SEKME 2: GELİŞİM & KARŞILAŞTIRMA ============ -->
@@ -1849,18 +3057,20 @@
                   </tr>
                 </thead>
                 <tbody>
-                  ${Object.entries(data.subjectDetails).map(([k, stat]) => `
-                    <tr>
-                      <td style="font-weight:700">${subjectName(k)}</td>
+                  ${Object.entries(data.subjectDetails)
+                    .sort(([ka], [kb]) => (ka === mySubjKey ? -1 : kb === mySubjKey ? 1 : 0))
+                    .map(([k, stat]) => `
+                    <tr style="${k === mySubjKey ? 'background:#EFF6FF' : ''}">
+                      <td style="font-weight:700">${subjectName(k)}${k === mySubjKey ? ' <span class="tc-note-tag" style="background:#DBEAFE;color:#1E40AF">dersiniz</span>' : ''}</td>
                       <td class="badge-net">${stat.avgNet}</td>
-                      <td style="font-weight:700;color:#fff">${stat.latestNet}</td>
-                      <td style="color:#4ade80">${stat.totalCorrect}</td>
-                      <td style="color:#fb7185">${stat.totalWrong}</td>
-                      <td style="color:var(--text-muted)">${stat.totalBlank}</td>
+                      <td style="font-weight:700;color:var(--tc-navy)">${stat.latestNet}</td>
+                      <td style="color:#15803D;font-weight:700">${stat.totalCorrect}</td>
+                      <td style="color:#B91C1C;font-weight:700">${stat.totalWrong}</td>
+                      <td style="color:var(--tc-muted)">${stat.totalBlank}</td>
                       <td>
                         <div style="display:flex;align-items:center;gap:8px">
-                          <div style="flex:1;height:6px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden">
-                            <div style="width:${stat.accuracyRate}%;height:100%;background:${stat.accuracyRate >= 70 ? '#10b981' : stat.accuracyRate >= 50 ? '#f59e0b' : '#ef4444'};border-radius:3px"></div>
+                          <div style="flex:1;height:6px;background:#E2E8F0;border-radius:3px;overflow:hidden">
+                            <div style="width:${stat.accuracyRate}%;height:100%;background:${stat.accuracyRate >= 70 ? '#16A34A' : stat.accuracyRate >= 50 ? '#D97706' : '#DC2626'};border-radius:3px"></div>
                           </div>
                           <span style="font-size:12px;font-weight:700">%${stat.accuracyRate}</span>
                         </div>
@@ -1949,10 +3159,10 @@
             scales: {
               r: {
                 min: 0, max: 100,
-                angleLines: { color: 'rgba(255,255,255,0.08)' },
-                grid: { color: 'rgba(255,255,255,0.08)' },
-                pointLabels: { color: '#cbd5e1', font: { size: 12, weight: '700' } },
-                ticks: { color: '#64748b', backdropColor: 'transparent', stepSize: 25 },
+                angleLines: { color: '#E2E8F0' },
+                grid: { color: '#E2E8F0' },
+                pointLabels: { color: '#1E293B', font: { size: 12, weight: '700' } },
+                ticks: { color: '#64748B', backdropColor: 'transparent', stepSize: 25 },
               },
             },
           },
@@ -2042,11 +3252,56 @@
             ...chartDefaults(),
             plugins: {
               ...chartDefaults().plugins,
-              legend: { display: true, labels: { color: '#cbd5e1', usePointStyle: true } },
+              legend: { display: true, labels: { color: '#475569', usePointStyle: true } },
             },
           },
         });
       }
+    }
+
+    function renderStudentNotesListHtml(notes, studentId) {
+      if (!notes || !notes.length) {
+        return '<p class="text-muted" style="font-size:13px">Bu öğrenci için henüz kayıtlı bir öğretmen gözlem notu yok.</p>';
+      }
+      return notes.map(n => `
+        <div class="tc-note-item">
+          <div>
+            <div><span class="tc-note-tag">${escapeHtml(n.category || 'Genel')}</span> <strong style="font-size:12.5px;color:var(--tc-navy)">${escapeHtml(n.teacherName || '')}</strong> <small style="color:var(--tc-muted)">${escapeHtml((n.createdAt || '').replace('T', ' ').slice(0, 16))}</small></div>
+            <div style="font-size:13.5px;margin-top:4px;color:var(--tc-text)">${escapeHtml(n.note)}</div>
+          </div>
+          ${n.canDelete ? `<button type="button" class="tc-no-print btn btn-secondary btn-sm" style="color:#B91C1C" onclick="deleteStudentTeacherNote(${studentId}, ${n.id})">Sil</button>` : ''}
+        </div>`).join('');
+    }
+
+    async function saveStudentTeacherNote(studentId) {
+      const cat = (document.getElementById('sd-note-category') || {}).value || 'Akademik';
+      const inp = document.getElementById('sd-note-input');
+      const note = (inp && inp.value || '').trim();
+      if (!note) return;
+      const res = await fetch(`/api/teacher/student/${studentId}/notes`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: cat, note }),
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Not kaydedilemedi.'); return; }
+      if (inp) inp.value = '';
+      if (currentStudentDetailData) currentStudentDetailData.teacherNotes = d.notes;
+      const box = document.getElementById('student-notes-list');
+      if (box) box.innerHTML = renderStudentNotesListHtml(d.notes, studentId);
+    }
+
+    async function deleteStudentTeacherNote(studentId, noteId) {
+      if (!confirm('Bu gözlem notunu silmek istiyor musunuz?')) return;
+      const res = await fetch(`/api/teacher/student/${studentId}/notes/${noteId}`, { method: 'DELETE' });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Not silinemedi.'); return; }
+      if (currentStudentDetailData) currentStudentDetailData.teacherNotes = d.notes;
+      const box = document.getElementById('student-notes-list');
+      if (box) box.innerHTML = renderStudentNotesListHtml(d.notes, studentId);
+    }
+
+    function printParentMeetingReport() {
+      window.print();
     }
 
     function chartDefaults() {
@@ -2054,12 +3309,12 @@
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: { labels: { color: '#cbd5e1', font: { family: "'Plus Jakarta Sans', sans-serif", size: 12, weight: '600' }, padding: 16, usePointStyle: true, boxWidth: 8 } },
-          tooltip: { backgroundColor: 'rgba(11, 16, 34, 0.95)', titleColor: '#fff', bodyColor: '#cbd5e1', borderColor: 'rgba(139, 92, 246, 0.4)', borderWidth: 1, padding: 14, cornerRadius: 12 },
+          legend: { labels: { color: '#475569', font: { family: "'Plus Jakarta Sans', sans-serif", size: 12, weight: '600' }, padding: 16, usePointStyle: true, boxWidth: 8 } },
+          tooltip: { backgroundColor: '#0B1530', titleColor: '#fff', bodyColor: '#E2E8F0', borderColor: '#1E293B', borderWidth: 1, padding: 12, cornerRadius: 10 },
         },
         scales: {
-          x: { ticks: { color: '#94a3b8', font: { size: 11 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
-          y: { ticks: { color: '#94a3b8', font: { size: 11 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+          x: { ticks: { color: '#64748B', font: { size: 11 } }, grid: { color: '#E2E8F0' } },
+          y: { ticks: { color: '#64748B', font: { size: 11 } }, grid: { color: '#E2E8F0' } },
         },
       };
     }

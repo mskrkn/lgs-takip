@@ -76,20 +76,30 @@ const App = {
 
   // ---- Initialize ----
   async init() {
-    // Karşılama başlığı için giriş yapan admin bilgisi (bkz. renderDashboard)
-    try {
-      this.currentUser = await fetch('/api/me').then(r => r.json());
-      // Bir okula "girmisken" (App.actingSchool) hangi render'in (server
-      // taraflı salt-okunur SchoolView mi, yoksa normal IndexedDB tabanli mi)
-      // kullanilacagina karar veren tek bayrak: gercek super_admin HER ZAMAN,
-      // platform sahibi oldugu icin "organization.manage" izni EK OLARAK
-      // verilmis (legacy role='admin' kalan) hibrit bir admin de (bkz.
-      // grant_platform_admin.py) bu sekilde davranir.
-      if (this.currentUser) {
-        this.currentUser.actsAsSuperAdmin = this.currentUser.role === 'super_admin' || !!this.currentUser.canManageSchools;
+    let boot = null;
+    const bootEl = document.getElementById('okul-boot-json');
+    if (bootEl) {
+      try {
+        boot = JSON.parse(bootEl.textContent || 'null');
+        window.__OKUL_BOOT__ = boot;
+      } catch (e) {
+        boot = null;
       }
-    } catch (e) {
-      this.currentUser = null;
+    }
+
+    // Karşılama başlığı için giriş yapan admin bilgisi (bkz. renderDashboard)
+    if (boot && boot.me) {
+      this.currentUser = boot.me;
+      this.currentUser.actsAsSuperAdmin = this.currentUser.role === 'super_admin' || !!this.currentUser.canManageSchools;
+    } else {
+      try {
+        this.currentUser = await fetch('/api/me').then(r => r.json());
+        if (this.currentUser) {
+          this.currentUser.actsAsSuperAdmin = this.currentUser.role === 'super_admin' || !!this.currentUser.canManageSchools;
+        }
+      } catch (e) {
+        this.currentUser = null;
+      }
     }
 
     // Guvenlik: sessionStorage bu SEKMEYE ozel ama HESABA ozel degil - ayni
@@ -100,72 +110,28 @@ const App = {
       this.actingSchool = null;
     }
 
-    // KRITIK: yerel (IndexedDB) veritabanini bu okulun KENDI ad alanina AC -
-    // bkz. db.switchToOrg. Eskiden TEK, sabit isimli bir veritabani TUM
-    // okullar tarafindan (ayni tarayicida farkli hesaplara giris yapildiginda)
-    // PAYLASILIYORDU - bir okulun ekledigi ogrenci/deneme baska bir okulun
-    // panelinde goruluyordu. db.* KULLANAN HER SEYDEN (repairAndLinkStudents
-    // dahil) ONCE, senkron modulunden de ONCE calismasi ZORUNLU.
-    await db.switchToOrg(this.currentUser?.organizationId || null);
-    db.setUserLimit(this.currentUser?.userLimit ?? null);
-    // 5A: okulun kendi admini için yerel veri sunucuyla eşlenir (bkz.
-    // reconcileWithServer) - yerel veriye DOKUNAN her şeyden (onarım, platform
-    // verisi, bulut senkronu) ÖNCE: bayat yerel veri üzerinde yapılan bir
-    // onarım "gönderilmemiş değişiklik" sayılıp sunucuya geri yazılmasın.
-    if (this.currentUser?.organizationId && this.currentUser?.role === 'admin') {
-      await this.reconcileWithServer();
-    }
-    db.repairAndLinkStudents().catch(console.error);
-
-    // Platform admin'in (Aktif Okul uzerinden) bu okula DOGRUDAN ekledigi
-    // ogrenci/deneme/sonuclari (source='platform_admin') yerel Dexie'ye
-    // cek - aksi halde bu okulun kendi hesabi kendi Anasayfa/Ogrenciler/
-    // Denemeler/Raporlar ekranlarinda bu kayitlari HIC gormez (bkz.
-    // [[edupusula_aktif_okul_context_switcher]]). Tek seferlik, sessiz -
-    // aci basarisiz olursa (offline) yerel onbellekle devam edilir.
-    if (this.currentUser?.organizationId) {
-      try {
-        const paRes = await fetch('/api/teacher/platform-admin-data');
-        if (paRes.ok) await db.syncPlatformAdminData(await paRes.json());
-      } catch (e) { /* offline: sessizce yerel onbellekle devam */ }
-    }
-
-    // KRITIK: Bulut Senkronizasyonu (Firebase) anahtarini HER GIRISTE bu
-    // okulun organization_id'sine kilitle - SyncModule.init() bunu okumadan
-    // ONCE calisir. Eskiden bu alan serbest metindi ve varsayilan deger
-    // TUM kurulumlarda AYNIYDI ("mskrknedupusula") - yeni acilan bir okul
-    // Ayarlar'dan ozel bir anahtar girmeyi UNUTURSA, baska bir okulla ayni
-    // gercek-zamanli Firestore odasina baglanip birbirinin Ogrenciler/
-    // Denemeler verisini goruyor (ve potansiyel olarak uzerine yaziyordu).
-    // organization_id yoksa (saf platform/super_admin hesabi - kendi okulu
-    // yok) hicbir sey yapilmiyor, zaten senkronize edecek yerel verisi yok.
     if (this.currentUser?.organizationId) {
       localStorage.setItem('lgs_sync_key', `edupusula-org-${this.currentUser.organizationId}`);
+    } else {
+      localStorage.removeItem('lgs_sync_key');
+    }
+
+    // Yerel IndexedDB hazirligi: Okul Admini dogrudan Okul Geneli kokpitiyle
+    // acildiginda arayuzu HIC bloklamadan arka planda calisir; yerel Dexie
+    // gerektiren bir sekmeye (Ogrenciler/Denemeler vb.) gecildiginde beklenir.
+    this._localDbReady = this._initLocalDb();
+    const params = new URLSearchParams(window.location.search);
+    const hasDeepPage = !!params.get('page') || !!params.get('share');
+    if (!this._okulGeneliAnasayfa() || hasDeepPage) {
+      await this._localDbReady;
     }
 
     this.renderRoleBadge();
     this._loadSwitcherSchools();
-    // Bildirim Merkezi (Ana Sayfa Geliştirme Önerileri madde 9) - şu an
-    // sadece platform (okul yönetimi) yetkisi olan hesaplar için, Dikkat
-    // Gerekenler ile aynı veri kümesinden türetiliyor.
     if (this.currentUser?.canManageSchools) this.initNotifications();
 
-    // Initialize Cloud Sync Module - SADECE kendi okulu olan hesaplar için
-    // (bkz. yukarısı - saf platform hesabının senkronize edecek yerel
-    // verisi yok). Eskiden organizationId'siz hesaplarda da SyncModule.init()
-    // koşulsuz çağrılıyordu - localStorage'da başka bir org'dan kalma ESKİ
-    // bir 'lgs_sync_key' varsa (ör. admin org 1'den ayrılmadan önceki hali)
-    // sunucudan o okul için token almaya çalışıp başarısız oluyor, header'da
-    // kırmızı "Bağlantı Hatası" gösteriyordu - saf platform hesabı için bu
-    // özellik zaten anlamsız olduğundan artık rozet tamamen gizleniyor.
-    // 5B: Firestore "bulut eşitleme" katmanı devreden çıkarıldı - okulun TÜM
-    // verisini tek bir Firestore belgesine yazıyordu (1 MB sınırı; büyük okulda
-    // çalışmıyordu) ve sunucunun yanında ikinci bir "gerçek kaynak" yaratıyordu.
-    // Cihazlar arası eşitlik artık sunucu üzerinden: açılışta geri yükleme (5A)
-    // + her değişikliğin anında sunucuya gitmesi (5B).
     const syncBadge = document.getElementById('sync-status-badge');
     if (syncBadge) syncBadge.style.display = 'none';
-    if (!this.currentUser?.organizationId) localStorage.removeItem('lgs_sync_key');
 
     // PWA Install Prompt Listener
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -183,7 +149,6 @@ const App = {
     });
 
     // Check for shared view
-    const params = new URLSearchParams(window.location.search);
     const shareData = params.get('share');
     if (shareData) {
       try {
@@ -291,13 +256,32 @@ const App = {
       demoNav.style.display = 'none';
     }
 
-    // Derin baglanti (Okul Kokpiti menusu): /index.html?page=exams - yalnizca
-    // bu hesapta GORUNUR bir menu sayfasi ise; degilse eskisi gibi Anasayfa.
+    // Derin baglanti (Okul Kokpiti menusu + detay ekranlari):
+    // /index.html?page=exams, ?page=student-profile&studentId=..., ?page=exam-detail&examId=...
     const deepParams = new URLSearchParams(window.location.search);
     const deepPage = deepParams.get('page');
+    const deepData = {};
+    if (deepParams.get('studentId')) deepData.studentId = Number(deepParams.get('studentId'));
+    if (deepParams.get('examId')) deepData.examId = Number(deepParams.get('examId'));
+    if (deepParams.get('className')) deepData.className = deepParams.get('className');
+    const deepSubPages = ['student-profile', 'exam-detail', 'class-detail'];
     const deepNav = deepPage && document.querySelector(`.nav-item[data-page="${CSS.escape(deepPage)}"]`);
-    const deepOk = deepNav && deepNav.style.display !== 'none';
-    await this.navigateTo(deepOk ? deepPage : 'dashboard');
+    const deepOk = (deepNav && deepNav.style.display !== 'none') ||
+      (deepSubPages.includes(deepPage) && !this.currentUser?.isDelegateAdmin);
+    if (!deepOk && this._okulGeneliAnasayfa()) {
+      const initHash = decodeURIComponent(window.location.hash.replace(/^#\/?/, ''));
+      await this.navigateTo('kokpit', {
+        kokpitHash: initHash,
+        okul: deepParams.get('okul') || this.currentUser?.organizationId,
+        seviye: deepParams.get('seviye'),
+        donem: deepParams.get('donem'),
+        bas: deepParams.get('bas'),
+        bit: deepParams.get('bit'),
+        sube: deepParams.get('sube'),
+      });
+    } else {
+      await this.navigateTo(deepOk ? deepPage : 'dashboard', deepData);
+    }
     // Okul Geneli > Hızlı işlemler: ilgili pencereyi doğrudan aç
     const islem = deepOk ? deepParams.get('islem') : null;
     if (islem === 'ogrenci-ekle' && deepPage === 'students') this.showAddStudentModal();
@@ -506,21 +490,63 @@ const App = {
     });
   },
 
+  async _initLocalDb() {
+    const orgId = this.currentUser?.organizationId || null;
+    await db.switchToOrg(orgId);
+    db.setUserLimit(this.currentUser?.userLimit ?? null);
+    let degisti = false;
+    let sunucuyaGonderildi = false;
+    if (orgId && this.currentUser?.role === 'admin') {
+      const rec = await this.reconcileWithServer();
+      if (rec && rec.degisti) degisti = true;
+      if (rec && rec.gonderildi) sunucuyaGonderildi = true;
+    }
+    if (orgId) {
+      try {
+        const paKey = `edupusula_pa_surum_org${orgId}`;
+        let oncekiPa = null;
+        try { oncekiPa = JSON.parse(localStorage.getItem(paKey) || 'null'); } catch (e) { oncekiPa = null; }
+        const toplamYerel = (await db.getStudentCount()) + (await db.getExamCount()) + (await db.getResultCount());
+        let paQ = '';
+        if (oncekiPa && oncekiPa.surum != null && (oncekiPa.bos || toplamYerel > 0)) {
+          paQ = `?surum=${encodeURIComponent(oncekiPa.surum)}`;
+        }
+        const paRes = await fetch('/api/teacher/platform-admin-data' + paQ);
+        if (paRes.ok) {
+          const paData = await paRes.json();
+          if (!paData.degismedi) {
+            await db.syncPlatformAdminData(paData);
+            degisti = true;
+            const paToplam = (paData.students?.length || 0) + (paData.exams?.length || 0) + (paData.results?.length || 0);
+            if (paData.surum != null) {
+              try { localStorage.setItem(paKey, JSON.stringify({ surum: paData.surum, bos: paToplam === 0 })); } catch (e) { /* yoksay */ }
+            }
+          }
+        }
+      } catch (e) { /* offline: sessizce yerel onbellekle devam */ }
+    }
+    const repKey = orgId ? `edupusula_repaired_org${orgId}` : null;
+    if (degisti || (repKey && !localStorage.getItem(repKey))) {
+      db.repairAndLinkStudents().then(() => {
+        if (repKey) { try { localStorage.setItem(repKey, '1'); } catch (e) { /* yoksay */ } }
+      }).catch(console.error);
+    }
+    if (sunucuyaGonderildi && window.Kokpit && typeof window.Kokpit.bellekTemizle === 'function') {
+      window.Kokpit.bellekTemizle();
+    }
+  },
+
   // 5A: Gönderilmemiş yerel değişiklik VARSA önce o gönderilir (sunucu
   // güvenlik kilidi hâlâ geçerli); YOKSA yerel veri sunucudakiyle değiştirilir.
-  // Böylece yeni cihaz boş açılmaz, bayat bir tarayıcı eski verisini sunucuya
-  // geri yazamaz, sunucu tarafı değişiklikler (sınıf listesi aktarımı vb.) gelir.
   async reconcileWithServer() {
     try {
-      // 5B: bekleyen değişiklikler giden kutusunda - önce onlar gönderilir.
+      let gonderildi = false;
       const pending = (await db.readOutbox()).ops.length > 0 || (db.getPendingSync && db.getPendingSync());
       if (pending) {
         const st = (typeof AdminUsers !== 'undefined' && AdminUsers.syncToServer) ? await AdminUsers.syncToServer(true) : 'error';
-        if (st !== 'ok') return; // çevrimdışı / onay bekleyen toplu silme - yerel değişiklikler korunur
+        if (st !== 'ok') return { degisti: false, gonderildi: false };
+        gonderildi = true;
       }
-      // Hizlandirma: son eslemedeki surum + yerel kayit sayilari saklanir. Yerel
-      // veri o haliyle duruyorsa surum gonderilir; sunucuda degisiklik yoksa tum
-      // veri yeniden indirilip IndexedDB'ye baştan yazilmaz.
       const orgId = this.currentUser?.organizationId;
       const surumKey = orgId ? `edupusula_snapshot_surum_org${orgId}` : null;
       const sayim = async () => ({ s: await db.getStudentCount(), e: await db.getExamCount(), r: await db.getResultCount() });
@@ -529,26 +555,31 @@ const App = {
       let q = '';
       if (onceki && onceki.surum != null) {
         const simdi = await sayim();
-        if (simdi.s === onceki.s && simdi.e === onceki.e && simdi.r === onceki.r && (simdi.s + simdi.e + simdi.r) > 0) {
+        if (simdi.s === onceki.s && simdi.e === onceki.e && simdi.r === onceki.r && (onceki.bos || (simdi.s + simdi.e + simdi.r) > 0)) {
           q = `?surum=${encodeURIComponent(onceki.surum)}`;
         }
       }
       const res = await fetch('/api/admin/snapshot' + q);
-      if (!res.ok) return;
+      if (!res.ok) return { degisti: false, gonderildi };
       const snap = await res.json();
-      if (snap.degismedi) return;  // yerel veri guncel
+      if (snap.degismedi) return { degisti: false, gonderildi };
       const r = await db.replaceOwnDataFromServer(snap);
       if (surumKey && snap.surum != null) {
-        try { localStorage.setItem(surumKey, JSON.stringify(Object.assign({ surum: snap.surum }, await sayim()))); } catch (e) { /* yoksay */ }
+        const sonSayim = await sayim();
+        const bos = (sonSayim.s + sonSayim.e + sonSayim.r) === 0;
+        try { localStorage.setItem(surumKey, JSON.stringify(Object.assign({ surum: snap.surum, bos }, sonSayim))); } catch (e) { /* yoksay */ }
       }
-      if (r && (r.before.students !== r.after.students || r.before.exams !== r.after.exams || r.before.results !== r.after.results)) {
+      const degisti = !!(r && (r.before.students !== r.after.students || r.before.exams !== r.after.exams || r.before.results !== r.after.results));
+      if (degisti) {
         console.info('Yerel veri sunucuyla eşlendi:', r);
         if (r.before.students + r.before.exams + r.before.results > 0) {
           UI.toast(`Bu cihazdaki veri sunucuyla eşlendi (${r.after.students} öğrenci, ${r.after.exams} deneme, ${r.after.results} sonuç).`, 'info', 6000);
         }
       }
+      return { degisti, gonderildi };
     } catch (e) {
       console.warn('Sunucuyla eşleme yapılamadı (yerel veriyle devam):', e);
+      return { degisti: false, gonderildi: false };
     }
   },
 
@@ -567,25 +598,35 @@ const App = {
   },
 
   async navigateTo(page, data = {}, _isBack = false) {
+    if (page === 'dashboard' && this._okulGeneliAnasayfa()) {
+      return this.navigateTo('kokpit', { kokpitHash: '' }, _isBack);
+    }
     // Öğrenci profilinden çıkınca ders adı bağlamı sıfırlanır (bkz. setSubjectGradeContext)
     if (page !== 'student-profile' && typeof setSubjectGradeContext === 'function') setSubjectGradeContext(null);
-    // "Geri" ile gelinmiyorsa ve gerçekten farklı bir sayfaya geçiliyorsa,
+    // "Geri" ile gelinmiyorsa ve gerçekten farklı bir sayfaya (veya kokpit alt görünümüne) geçiliyorsa,
     // ayrıldığımız sayfayı (ve verisini) geçmiş yığınına ekle - bkz. goBack().
-    // Aynı sayfa içi veri değişiklikleri (ör. refreshCurrentPage) geçmişe
-    // eklenmez, yalnızca sayfa geçişleri izlenir.
-    if (!_isBack && this.currentPage && this.currentPage !== page) {
-      this._navHistory.push({ page: this.currentPage, data: this._currentPageData || {} });
+    const curKey = this.currentPage === 'kokpit' ? `kokpit:${(this._currentPageData && this._currentPageData.kokpitHash) || ''}` : this.currentPage;
+    const nextKey = page === 'kokpit' ? `kokpit:${(data && data.kokpitHash) || ''}` : page;
+    if (!_isBack && this.currentPage && curKey !== nextKey) {
+      this._navHistory.push({ page: this.currentPage, data: Object.assign({}, this._currentPageData || {}) });
     }
     this._currentPageData = data;
     if (window.NavHistory) NavHistory.record(page, data);
 
-    // Update active nav in sidebar and mobile bottom nav
+    document.body.classList.toggle('okul-kokpit-aktif', page === 'kokpit');
+
+    // Update active nav in sidebar and mobile bottom nav (alt sayfalar ana menü öğesini aktif tutar)
+    const activeNavPage = { 'student-profile': 'students', 'exam-detail': 'exams', 'class-detail': 'students' }[page] || page;
     document.querySelectorAll('.nav-item[data-page]').forEach(item => {
-      item.classList.toggle('active', item.dataset.page === page);
+      item.classList.toggle('active', page !== 'kokpit' && item.dataset.page === activeNavPage);
     });
     document.querySelectorAll('.mobile-nav-item[data-page]').forEach(item => {
-      item.classList.toggle('active', item.dataset.page === page);
+      item.classList.toggle('active', item.dataset.page === (page === 'kokpit' ? 'dashboard' : activeNavPage));
     });
+    if (page !== 'kokpit') {
+      document.querySelectorAll('.nav-item[data-kokpit]').forEach(item => item.classList.remove('active'));
+      document.querySelectorAll('.mobile-nav-item[data-kokpit-alt]').forEach(item => item.classList.remove('active'));
+    }
 
     // Hide all sections, show target
     document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active'));
@@ -596,6 +637,7 @@ const App = {
 
     // Update header title
     const titles = {
+      kokpit: ['Okul Geneli', ''],
       dashboard: ['Anasayfa', 'Genel Bakış'],
       students: ['Öğrenciler', 'Tüm Öğrenciler'],
       'student-profile': ['Öğrenci Profili', ''],
@@ -619,8 +661,20 @@ const App = {
     this.currentPage = page;
     Analysis.destroyAllCharts();
 
+    // Yerel IndexedDB kullanan sayfalara gecildiginde arka plan hazirligi henuz bitmediyse bekle
+    if (page !== 'kokpit' && this._localDbReady) {
+      await this._localDbReady;
+    }
+
     // Render page content
     switch (page) {
+      case 'kokpit':
+        if (window.Kokpit && typeof window.Kokpit.spaAc === 'function') {
+          const rAd = ((data && data.kokpitHash) || '').split('/')[0] || 'ana';
+          this._okulMenuGuncelle(rAd);
+          await window.Kokpit.spaAc({ okulId: this.currentUser?.organizationId });
+        }
+        break;
       case 'dashboard':
         // Faz I: Platform Sahibi/Admin Yardımcısı için "Anasayfa" artık
         // kendi okulunun öğrenci/sınıf detaylı eski panosu DEĞİL, platform
@@ -635,8 +689,7 @@ const App = {
           // görür (öğrenci/sınıf karşılaştırma detayları DEĞİL).
           await this.renderDataAdminDashboard();
         } else if (this._okulGeneliAnasayfa()) {
-          // Okul Admini'nin Anasayfa'si Okul Geneli (sunucu verisiyle, kademe kartlari)
-          window.location.href = '/okul-kokpiti.html';
+          await this.navigateTo('kokpit', { kokpitHash: '' }, _isBack);
           return;
         } else {
           await this.renderDashboard();
@@ -755,16 +808,24 @@ const App = {
     this._updateBackButton();
   },
 
-  // Geçmiş yığınındaki bir önceki sayfaya döner (bkz. navigateTo)
+  // Geçmiş yığınındaki bir önceki sayfaya döner (bkz. navigateTo); yığın boşsa ve
+  // Okul Admini kabuğundaysak doğrudan Okul Geneli kokpitine döner.
   goBack() {
     const prev = this._navHistory.pop();
-    if (!prev) return;
+    if (!prev) {
+      if (this._okulGeneliAnasayfa()) {
+        this.navigateTo('kokpit', { kokpitHash: '' }, true);
+      }
+      return;
+    }
     this.navigateTo(prev.page, prev.data, true);
   },
 
   _updateBackButton() {
     const btn = document.getElementById('nav-back-btn');
-    if (btn) btn.style.display = this._navHistory.length > 0 ? '' : 'none';
+    if (!btn) return;
+    const isSubPage = ['student-profile', 'exam-detail', 'class-detail'].includes(this.currentPage);
+    btn.style.display = (this._navHistory.length > 0 || (this._okulGeneliAnasayfa() && isSubPage)) ? '' : 'none';
   },
 
   refreshCurrentPage() {
@@ -1096,6 +1157,86 @@ const App = {
   // Panel sayfalari (data-page) eskisi gibi sayfa yenilemeden acilir; Okul
   // Geneli/Subeler/Veri Durumu okul-kokpiti.html'e gider. Gorunum
   // css/kokpit/panel-kabuk.css'te (body.okul-kabuk altinda).
+  openKokpitHref(rawHref) {
+    try {
+      const baz = new URL(window.location.href);
+      const tam = new URL(rawHref || '#', baz.origin + baz.pathname);
+      const cur = new URLSearchParams(window.location.search);
+      const hash = decodeURIComponent(tam.hash.replace(/^#\/?/, ''));
+      const isGenel = !hash;
+      const pick = (k) => {
+        if (tam.searchParams.has(k)) return tam.searchParams.get(k);
+        if (rawHref && rawHref.startsWith('#')) return cur.get(k);
+        return null;
+      };
+      const ctx = window.OkulMenu ? OkulMenu.okuCtx() : {};
+      const seviye = isGenel ? null : (pick('seviye') || ctx.seviye || null);
+      this.navigateTo('kokpit', {
+        kokpitHash: hash,
+        okul: pick('okul') || this.currentUser?.organizationId || ctx.okulId || null,
+        seviye,
+        donem: isGenel ? null : pick('donem'),
+        bas: isGenel ? null : pick('bas'),
+        bit: isGenel ? null : pick('bit'),
+        sube: isGenel ? null : pick('sube'),
+      });
+    } catch (e) {
+      this.navigateTo('kokpit', { kokpitHash: '' });
+    }
+  },
+
+  _okulMenuGuncelle(aktifKokpitRota) {
+    if (!window.OkulMenu || !this._okulGeneliAnasayfa()) return;
+    const okulId = this.currentUser?.organizationId;
+    const ogeler = OkulMenu.ogeler({ okulId });
+    const nav = document.querySelector('.sidebar-nav');
+    if (!nav) return;
+    ogeler.forEach((o) => {
+      if (o.baslik) return;
+      const el = nav.querySelector(`[data-anahtar="${o.anahtar}"]`);
+      if (!el) return;
+      const lbl = el.querySelector('.nav-label');
+      if (lbl) lbl.textContent = o.ad;
+      if (o.kokpit != null) el.setAttribute('href', o.url);
+      let rozetEl = el.querySelector('.okul-nav-rozet');
+      if (o.rozet) {
+        if (!rozetEl) {
+          rozetEl = document.createElement('span');
+          rozetEl.className = 'okul-nav-rozet';
+          el.appendChild(rozetEl);
+        }
+        rozetEl.textContent = String(o.rozet);
+        rozetEl.title = `${o.rozet} dikkat gerektiren durum`;
+      } else if (rozetEl) {
+        rozetEl.remove();
+      }
+    });
+    if (aktifKokpitRota && this.currentPage === 'kokpit') {
+      const esle = {
+        ana: 'genel', kademe: 'kademe', uyarilar: 'kademe', ders: 'kademe',
+        subeler: 'subeler', sube: 'subeler', veri: 'veri', ayarlar: 'kokpit-ayarlar',
+      };
+      const hedefAnahtar = esle[aktifKokpitRota] || 'genel';
+      nav.querySelectorAll('.nav-item').forEach((el) => {
+        el.classList.toggle('active', el.dataset.anahtar === hedefAnahtar);
+      });
+      const mBar = document.getElementById('mobile-bottom-nav');
+      if (mBar) {
+        const kademeOge = ogeler.find((x) => x.anahtar === 'kademe');
+        const kLbl = mBar.querySelector('[data-anahtar="kademe"] .mobile-nav-label');
+        if (kLbl && kademeOge) {
+          const ctx = OkulMenu.okuCtx();
+          kLbl.textContent = ctx.seviye ? `${ctx.seviye}. Sınıf` : 'Kademe';
+        }
+        mBar.querySelectorAll('.mobile-nav-item').forEach((el) => {
+          if (el.dataset.menuAc) { el.classList.remove('active'); return; }
+          const altEsle = { ana: 'genel', kademe: 'kademe', uyarilar: 'kademe', ders: 'kademe', subeler: 'kademe', sube: 'kademe' };
+          el.classList.toggle('active', el.dataset.anahtar === (altEsle[aktifKokpitRota] || ''));
+        });
+      }
+    }
+  },
+
   _okulKabuguKur() {
     if (!window.OkulMenu) { document.body.classList.remove('okul-kabuk'); return; }
     document.body.classList.add('okul-kabuk');
@@ -1103,33 +1244,104 @@ const App = {
     document.documentElement.setAttribute('data-theme', 'light');
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const okulId = this.currentUser.organizationId;
+    const kapatCekmece = () => {
+      document.querySelector('.sidebar')?.classList.remove('open');
+      document.querySelector('.sidebar-overlay')?.classList.remove('active');
+    };
     const nav = document.querySelector('.sidebar-nav');
     if (nav) {
       nav.innerHTML = OkulMenu.ogeler({ okulId }).map((o) => {
-        if (o.baslik) return `<div class="nav-section-title">${esc(o.baslik)}</div>`;
-        if (o.spa) return `<div class="nav-item" data-page="${o.spa}" role="link" tabindex="0"><span>${esc(o.ad)}</span></div>`;
-        return `<a class="nav-item${o.dis ? ' okul-kabuk-dis' : ''}" href="${esc(o.url)}"><span>${esc(o.ad)}</span></a>`;
+        if (o.baslik) return `<div class="nav-section-title${o.ilk ? ' okul-ilk-baslik' : ''}">${esc(o.baslik)}</div>`;
+        const ikon = o.ikon ? `<span class="nav-icon" aria-hidden="true">${o.ikon}</span>` : '';
+        const rozet = o.rozet ? `<span class="okul-nav-rozet" title="${o.rozet} dikkat gerektiren durum">${o.rozet}</span>` : '';
+        if (o.spa) {
+          return `<div class="nav-item" data-page="${o.spa}" data-anahtar="${o.anahtar}" role="link" tabindex="0">${ikon}<span class="nav-label">${esc(o.ad)}</span></div>`;
+        }
+        return `<a class="nav-item" data-kokpit="${esc(o.kokpit)}" data-anahtar="${o.anahtar}" href="${esc(o.url)}">${ikon}<span class="nav-label">${esc(o.ad)}</span>${rozet}</a>`;
       }).join('');
-      // klavye: data-page ogeleri Enter ile de acilsin
       nav.querySelectorAll('.nav-item[data-page]').forEach((el) => el.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); el.click(); }
+      }));
+      nav.querySelectorAll('.nav-item[data-kokpit]').forEach((el) => el.addEventListener('click', (e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        kapatCekmece();
+        this.openKokpitHref(el.getAttribute('href'));
       }));
     }
     const head = document.querySelector('.sidebar-header');
     if (head) {
-      head.innerHTML = `<a class="okul-kabuk-marka" href="/okul-kokpiti.html?okul=${encodeURIComponent(okulId)}#">
+      head.innerHTML = `<div class="okul-kabuk-ust-satir"><a class="okul-kabuk-marka" href="/okul-kokpiti.html?okul=${encodeURIComponent(okulId)}#">
         <span class="okul-kabuk-isaret" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z"/></svg></span>
-        <span>EduPusula</span></a>`;
+        <span>EduPusula</span></a>
+        <button type="button" class="okul-kabuk-kapat" aria-label="Menüyü kapat">✕</button></div>`;
+      const marka = head.querySelector('.okul-kabuk-marka');
+      if (marka) {
+        marka.addEventListener('click', (e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          kapatCekmece();
+          this.openKokpitHref(marka.getAttribute('href'));
+        });
+      }
+      const kapatBtn = head.querySelector('.okul-kabuk-kapat');
+      if (kapatBtn) kapatBtn.addEventListener('click', kapatCekmece);
     }
     const foot = document.querySelector('.sidebar-footer');
     if (foot) {
-      foot.innerHTML = `<div class="okul-kabuk-alt"><strong>Okul Admini</strong><span id="okul-kabuk-okul"></span>
+      const bootAd = (window.__OKUL_BOOT__ && window.__OKUL_BOOT__.okulAd) || '';
+      foot.innerHTML = `<div class="okul-kabuk-alt"><div class="okul-kabuk-alt-kimlik"><strong>Okul Admini</strong><span id="okul-kabuk-okul">${esc(bootAd)}</span></div>
         <button type="button" class="okul-kabuk-cikis" onclick="AdminUsers.logout()">Çıkış yap</button></div>`;
-      fetch('/api/kokpit/okullar', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-        const o = d && d.okullar && d.okullar.find((x) => x.id === okulId);
-        const el = document.getElementById('okul-kabuk-okul');
-        if (o && el) el.textContent = o.ad;
-      }).catch(() => {});
+      if (!bootAd) {
+        fetch('/api/kokpit/okullar', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+          const o = d && d.okullar && d.okullar.find((x) => x.id === okulId);
+          const el = document.getElementById('okul-kabuk-okul');
+          if (o && el) el.textContent = o.ad;
+        }).catch(() => {});
+      }
+    }
+    // Dikey telefonda basparmak erisimi icin kurumsal 5'li alt cubuk (yatayda CSS ile gizlenir)
+    const mBar = document.getElementById('mobile-bottom-nav');
+    if (mBar && OkulMenu.ikonlar) {
+      const ik = OkulMenu.ikonlar;
+      const ctx = OkulMenu.okuCtx();
+      const kademeEtiket = ctx.seviye ? `${ctx.seviye}. Sınıf` : 'Kademe';
+      const menuSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>';
+      mBar.innerHTML = `
+        <button type="button" class="mobile-nav-item active" data-kokpit-alt="" data-anahtar="genel">
+          <span class="mobile-nav-icon" aria-hidden="true">${ik.genel}</span>
+          <span class="mobile-nav-label">Genel</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-kokpit-alt="kademe" data-anahtar="kademe">
+          <span class="mobile-nav-icon" aria-hidden="true">${ik.kademe}</span>
+          <span class="mobile-nav-label">${esc(kademeEtiket)}</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-page="exams" data-anahtar="denemeler">
+          <span class="mobile-nav-icon" aria-hidden="true">${ik.denemeler}</span>
+          <span class="mobile-nav-label">Denemeler</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-page="students" data-anahtar="ogrenciler">
+          <span class="mobile-nav-icon" aria-hidden="true">${ik.ogrenciler}</span>
+          <span class="mobile-nav-label">Öğrenciler</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-menu-ac="1">
+          <span class="mobile-nav-icon" aria-hidden="true">${menuSvg}</span>
+          <span class="mobile-nav-label">Menü</span>
+        </button>`;
+      mBar.querySelectorAll('[data-kokpit-alt]').forEach((btn) => btn.addEventListener('click', () => {
+        kapatCekmece();
+        const h = btn.dataset.kokpitAlt || '';
+        this.openKokpitHref(h ? `#${h}` : '#');
+      }));
+      const menuBtn = mBar.querySelector('[data-menu-ac]');
+      if (menuBtn) {
+        menuBtn.addEventListener('click', () => {
+          const sb = document.querySelector('.sidebar');
+          const ov = document.querySelector('.sidebar-overlay');
+          const acik = sb?.classList.toggle('open');
+          ov?.classList.toggle('active', !!acik);
+        });
+      }
     }
     document.body.classList.add('okul-kabuk-hazir');
   },

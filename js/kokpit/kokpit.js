@@ -35,9 +35,11 @@
   const kisaAd = (k) => (dersBilgi(k) || {}).kisa || DERS_KISA[k] || k;
 
   const ST = {
-    okulId: null, kapsam: null, okullar: [], veri: null, sube: { sira: 'toplamNet', yon: -1, dersler: null },
-    yukleniyor: false,
+    okulId: null, kapsam: null, okullar: [], veri: null, genel: null,
+    sube: { sira: 'toplamNet', yon: -1, dersler: null },
+    yukleniyor: false, basladi: false,
   };
+  const IS_STANDALONE = location.pathname.endsWith('/okul-kokpiti.html');
 
   // ---------------------------------------------------------- URL durumu
   function params() { return new URLSearchParams(location.search); }
@@ -61,7 +63,31 @@
     return { ad: ad || 'ana', id: rest.join('/') };
   }
 
-  // ---------------------------------------------------------- API
+  // ---------------------------------------------------------- API & bellek önbelleği (0ms sekme geçişi)
+  const ONBELLEK = new Map();
+  const ONBELLEK_TAZE_MS = 15000;
+  const ONBELLEK_TTL_MS = 90000;
+
+  function onbellekOku(yol) {
+    const k = ONBELLEK.get(yol);
+    if (!k) return null;
+    const yas = Date.now() - k.zaman;
+    if (yas > ONBELLEK_TTL_MS) { ONBELLEK.delete(yol); return null; }
+    return { veri: k.veri, taze: yas <= ONBELLEK_TAZE_MS };
+  }
+  function onbellekYaz(yol, veri) {
+    if (veri != null) ONBELLEK.set(yol, { veri, zaman: Date.now() });
+  }
+  function onbellekVar(yol) {
+    return !!onbellekOku(yol);
+  }
+  function bellekTemizle() {
+    ONBELLEK.clear();
+    ST.veri = null;
+    ST.veriAnahtar = null;
+    ST.genel = null;
+  }
+
   async function api(yol, secenek = {}) {
     const res = await fetch(yol, Object.assign({ credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } }, secenek));
     if (res.status === 401) { location.href = '/login.html'; throw new Error('Oturum kapandı.'); }
@@ -74,7 +100,40 @@
     }
     return body;
   }
+  async function apiHizli(yol) {
+    const ob = onbellekOku(yol);
+    if (ob) {
+      if (!ob.taze) {
+        api(yol).then((yeni) => onbellekYaz(yol, yeni)).catch(() => {});
+      }
+      return ob.veri;
+    }
+    const veri = await api(yol);
+    onbellekYaz(yol, veri);
+    return veri;
+  }
   const okulYolu = (alt = '') => `/api/okullar/${ST.okulId}/kokpit${alt}`;
+
+  // Sunucu ilk HTML içine gömdüğü önyükleme verisini (#okul-boot-json) 0ms açılış için belleğe al
+  (function onyukleAl() {
+    let boot = window.__OKUL_BOOT__;
+    if (!boot) {
+      const el = document.getElementById('okul-boot-json');
+      if (el) {
+        try { boot = JSON.parse(el.textContent || 'null'); window.__OKUL_BOOT__ = boot; } catch (e) { boot = null; }
+      }
+    }
+    if (!IS_STANDALONE && boot && boot.okulId) {
+      ST.okulId = Number(boot.okulId);
+      ST.kapsam = (boot.genel && boot.genel.kapsam) || 'okul';
+      ST.okullar = [{ id: ST.okulId, ad: boot.okulAd || (boot.genel && boot.genel.okul && boot.genel.okul.ad) || '' }];
+      ST.basladi = true;
+      if (boot.genel) {
+        ST.genel = boot.genel;
+        onbellekYaz(`/api/okullar/${ST.okulId}/kokpit/genel`, boot.genel);
+      }
+    }
+  })();
 
   // ---------------------------------------------------------- toast
   let toastT = null;
@@ -103,22 +162,45 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#kp-modal').hidden) modalKapat(); });
 
   // ---------------------------------------------------------- menü
+  function cekmeceKapat() {
+    const s = $('#kp-side'), o = $('#kp-overlay'), b = $('#kp-menu-toggle');
+    if (s) s.classList.remove('open');
+    if (o) o.classList.remove('active');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  }
+
   function menuCiz() {
     const r = rota().ad;
     const veriYalniz = ST.kapsam === 'veri';
     const qs = filtreQS({ okul: ST.okulId });
-    const ic = (ad, href, aktif, dis) => `<a href="${href}" class="${dis ? 'kp-ext' : ''}"${aktif ? ' aria-current="page"' : ''}>${esc(ad)}</a>`;
+    const curSeviye = params().get('seviye') || (ST.veri && ST.veri.seviye) || undefined;
+    const uyariSayisi = ST.genel && Array.isArray(ST.genel.uyarilar)
+      ? ST.genel.uyarilar.length
+      : (ST.veri && Array.isArray(ST.veri.uyarilar) ? ST.veri.uyarilar.length : undefined);
+    if (window.OkulMenu) {
+      OkulMenu.kaydetCtx({ okulId: ST.okulId, kokpitQs: qs, seviye: curSeviye, uyariSayisi });
+    }
+    if (!IS_STANDALONE) {
+      if (window.App && typeof window.App._okulMenuGuncelle === 'function') {
+        window.App._okulMenuGuncelle(r);
+      }
+      return;
+    }
+    const navEl = $('#kp-nav');
+    if (!navEl) return;
+    const ic = (ad, href, aktif, dis, ikon, rozet) => `<a href="${href}" class="${dis ? 'kp-ext' : ''}"${aktif ? ' aria-current="page"' : ''}>${ikon ? `<span class="kp-nav-ic" aria-hidden="true">${ikon}</span>` : ''}<span>${esc(ad)}</span>${rozet ? `<span class="kp-nav-badge" title="${rozet} dikkat gerektiren durum">${rozet}</span>` : ''}</a>`;
+    const ikonlar = (window.OkulMenu && OkulMenu.ikonlar) || {};
     const items = veriYalniz ? [
-      ic('Okul Geneli', `?okul=${ST.okulId}#`, r === 'ana'),
-      ic('Veri Durumu', `${qs}#veri`, r === 'veri'),
-      ic('Veri Girişi', '/index.html?page=import', false, true),
-    ] : (window.OkulMenu ? OkulMenu.ogeler({ okulId: ST.okulId, kokpitQs: qs, seviye: params().get('seviye') }) : []).map((o) => {
-      // Ortak menü (js/okulMenu.js) - yönetim panelindeki Okul Admini menüsüyle birebir aynı
-      if (o.baslik) return `<span class="kp-nav-baslik">${esc(o.baslik)}</span>`;
-      const aktif = { genel: ['ana'], kademe: ['kademe', 'uyarilar'], subeler: ['subeler', 'sube'], veri: ['veri'], 'kokpit-ayarlar': ['ayarlar'] }[o.anahtar];
-      return ic(o.ad, o.url, !!(aktif && aktif.includes(r)), o.dis);
+      ic('Okul Geneli', `?okul=${ST.okulId}#`, r === 'ana', false, ikonlar.genel),
+      ic('Veri Durumu', `${qs}#veri`, r === 'veri', false, ikonlar.veri),
+      ic('Veri Girişi', '/index.html?page=import', false, false, ikonlar['veri-girisi']),
+    ] : (window.OkulMenu ? OkulMenu.ogeler({ okulId: ST.okulId, kokpitQs: qs, seviye: curSeviye, uyariSayisi }) : []).map((o) => {
+      if (o.baslik) return `<span class="kp-nav-baslik${o.ilk ? ' kp-ilk' : ''}">${esc(o.baslik)}</span>`;
+      const aktif = { genel: ['ana'], kademe: ['kademe', 'uyarilar', 'ders'], subeler: ['subeler', 'sube'], veri: ['veri'], 'kokpit-ayarlar': ['ayarlar'] }[o.anahtar];
+      return ic(o.ad, o.url, !!(aktif && aktif.includes(r)), o.dis, o.ikon, o.rozet);
     });
-    $('#kp-nav').innerHTML = items.join('');
+    navEl.innerHTML = items.join('');
+    navEl.querySelectorAll('a').forEach((a) => a.addEventListener('click', cekmeceKapat));
     const okul = ST.okullar.find((o) => o.id === ST.okulId);
     const rol = { platform: 'Platform yöneticisi', okul: 'Okul Admini', veri: 'Veri Giriş Admini' }[ST.kapsam] || '';
     let foot = `<strong>${esc(rol)}</strong>`;
@@ -127,24 +209,27 @@
     } else if (okul) {
       foot += `<span>${esc(okul.ad)}</span>`;
     }
-    // Platform hesabının panel Anasayfa'sı Okullar listesi; Okul Admini'ninki zaten burası
     if (ST.kapsam === 'platform') foot += ` <a href="/index.html" style="color:#93C5FD;font-size:12px">Okullar</a>`;
     foot += ` <button type="button" class="kp-cikis" id="kp-cikis">Çıkış yap</button>`;
-    $('#kp-side-foot').innerHTML = foot;
-    $('#kp-cikis').addEventListener('click', async () => {
-      try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) { /* yine de çık */ }
-      location.href = '/login.html';
-    });
-    const sec = $('#kp-okul-sec');
-    if (sec) sec.addEventListener('change', () => {
-      ST.okulId = Number(sec.value);
-      try {
-        const o = ST.okullar.find((x) => x.id === ST.okulId);
-        sessionStorage.setItem('lgs_acting_school', JSON.stringify({ id: o.id, name: o.ad }));
-      } catch (e) { /* yoksay */ }
-      setParams({ okul: ST.okulId, seviye: null, donem: null, bas: null, bit: null });
-      ciz();
-    });
+    const footEl = $('#kp-side-foot');
+    if (footEl) {
+      footEl.innerHTML = foot;
+      $('#kp-cikis').addEventListener('click', async () => {
+        try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) { /* yine de çık */ }
+        location.href = '/login.html';
+      });
+      const sec = $('#kp-okul-sec');
+      if (sec) sec.addEventListener('change', () => {
+        ST.okulId = Number(sec.value);
+        try {
+          const o = ST.okullar.find((x) => x.id === ST.okulId);
+          sessionStorage.setItem('lgs_acting_school', JSON.stringify({ id: o.id, name: o.ad }));
+        } catch (e) { /* yoksay */ }
+        setParams({ okul: ST.okulId, seviye: null, donem: null, bas: null, bit: null });
+        cekmeceKapat();
+        ciz();
+      });
+    }
   }
 
   // ---------------------------------------------------------- iskelet / hata
@@ -426,6 +511,15 @@
     filtreBagla(); bagla();
   }
 
+  function gitHash(h) {
+    const temiz = String(h || '').replace(/^#\/?/, '');
+    if (!IS_STANDALONE && window.App && typeof window.App.openKokpitHref === 'function') {
+      window.App.openKokpitHref('#' + temiz);
+    } else {
+      location.hash = temiz;
+    }
+  }
+
   function subeKartBagla() {
     const kart = $('#kp-sube-kart');
     if (!kart) return;
@@ -445,14 +539,14 @@
     }));
     kart.querySelectorAll('tbody tr[data-sube]').forEach((tr) => tr.addEventListener('click', (e) => {
       if (e.target.closest('a')) return;
-      location.hash = `sube/${encodeURIComponent(tr.dataset.sube)}`;
+      gitHash(`sube/${encodeURIComponent(tr.dataset.sube)}`);
     }));
   }
 
   function bagla() {
     const v = $('#kp-view');
     v.querySelectorAll('[data-katilmayan]').forEach((b) => b.addEventListener('click', () => katilmayanlar(b.dataset.katilmayan)));
-    v.querySelectorAll('.kp-hbar[data-ders]').forEach((b) => b.addEventListener('click', () => { location.hash = `ders/${b.dataset.ders}`; }));
+    v.querySelectorAll('.kp-hbar[data-ders]').forEach((b) => b.addEventListener('click', () => { gitHash(`ders/${b.dataset.ders}`); }));
     v.querySelectorAll('[data-aksiyon]').forEach((b) => b.addEventListener('click', () => {
       const u = ST.veri.uyarilar.find((x) => x.anahtar === b.dataset.aksiyon);
       if (u && typeof window.KokpitAksiyon === 'function') window.KokpitAksiyon(u);
@@ -492,16 +586,18 @@
       // Detay ekranı doğrudan açıldıysa (paylaşılan bağlantı) uyarı/yetki verisini de yükle
       const anahtar = `${ST.okulId}${filtreQS()}`;
       if (!ST.veri || ST.veriAnahtar !== anahtar) {
-        try { ST.veri = await api(okulYolu(filtreQS())); ST.veriAnahtar = anahtar; ST.kapsam = ST.veri.kapsam; } catch (e) { /* ekran kendi hatasını gösterir */ }
+        try { ST.veri = await apiHizli(okulYolu(filtreQS())); ST.veriAnahtar = anahtar; ST.kapsam = ST.veri.kapsam; } catch (e) { /* ekran kendi hatasını gösterir */ }
       }
       await EKRANLAR[r.ad](r.id); return;
     }
-    iskelet();
+    const qs = filtreQS();
+    const hedefYol = okulYolu(qs);
+    if (!onbellekVar(hedefYol)) iskelet();
     try {
-      const qs = filtreQS();
-      const d = await api(okulYolu(qs));
+      const d = await apiHizli(hedefYol);
       ST.veri = d; ST.veriAnahtar = `${ST.okulId}${qs}`;
       ST.kapsam = d.kapsam;
+      menuCiz();
       if (r.ad !== rota().ad) return;  // bu arada ekran değişti
       if (r.ad === 'subeler') {
         $('#kp-view').innerHTML = `<div class="kp-container">${baslikCiz(d, 'Şubeler', sonDenemeMetni(d))}<div id="kp-sube-kart">${subeTabloCiz(d, true)}</div></div>`;
@@ -510,26 +606,39 @@
         anaCiz(d, r.ad === 'uyarilar');
       }
       document.title = `${d.seviye ? d.seviye + '. sınıflar' : 'Kademe'} · ${d.okul.ad}`;
+      const mt = $('#kp-mobile-title');
+      if (mt) mt.textContent = r.ad === 'subeler' ? 'Şubeler' : `${d.seviye ? d.seviye + '. sınıflar' : 'Kademe'}`;
+      if (!IS_STANDALONE && window.App && document.getElementById('page-title')) {
+        document.getElementById('page-title').innerHTML = `${esc(r.ad === 'subeler' ? 'Şubeler' : (d.seviye ? d.seviye + '. sınıflar' : 'Kademe'))} <span>${esc(d.okul.ad)}</span>`;
+      }
     } catch (e) {
       hataCiz(e);
     }
   }
 
+  async function hazirlaOkul(tercihOkulId) {
+    if (ST.basladi && ST.okulId && (!tercihOkulId || ST.okulId === Number(tercihOkulId))) return true;
+    const r = await api('/api/kokpit/okullar');
+    ST.okullar = r.okullar; ST.kapsam = r.kapsam;
+    let id = Number(tercihOkulId) || Number(params().get('okul')) || null;
+    if (!id && r.kapsam === 'platform') {
+      try { const a = JSON.parse(sessionStorage.getItem('lgs_acting_school') || 'null'); if (a && a.id) id = Number(a.id); } catch (e) { /* yoksay */ }
+    }
+    if (!id || !r.okullar.some((o) => o.id === id)) id = r.kendiOkulu || (r.okullar[0] && r.okullar[0].id);
+    if (!id) {
+      $('#kp-view').innerHTML = '<div class="kp-container"><div class="kp-card kp-state"><h2>Okul bulunamadı</h2><p>Hesabınıza bağlı bir okul yok.</p></div></div>';
+      return false;
+    }
+    ST.okulId = id;
+    ST.basladi = true;
+    return true;
+  }
+
   async function basla() {
     try {
-      const r = await api('/api/kokpit/okullar');
-      ST.okullar = r.okullar; ST.kapsam = r.kapsam;
-      let id = Number(params().get('okul')) || null;
-      if (!id && r.kapsam === 'platform') {
-        try { const a = JSON.parse(sessionStorage.getItem('lgs_acting_school') || 'null'); if (a && a.id) id = Number(a.id); } catch (e) { /* yoksay */ }
-      }
-      if (!id || !r.okullar.some((o) => o.id === id)) id = r.kendiOkulu || (r.okullar[0] && r.okullar[0].id);
-      if (!id) {
-        $('#kp-view').innerHTML = '<div class="kp-container"><div class="kp-card kp-state"><h2>Okul bulunamadı</h2><p>Hesabınıza bağlı bir okul yok.</p></div></div>';
-        return;
-      }
-      ST.okulId = id;
-      if (Number(params().get('okul')) !== id) setParams({ okul: id }, false);
+      const ok = await hazirlaOkul();
+      if (!ok) return;
+      if (IS_STANDALONE && Number(params().get('okul')) !== ST.okulId) setParams({ okul: ST.okulId }, false);
       await ciz();
     } catch (e) {
       if (e.status === 403) {
@@ -538,17 +647,96 @@
     }
   }
 
-  window.addEventListener('hashchange', () => { ciz(); const m = $('#kp-main'); if (m) m.focus({ preventScroll: true }); window.scrollTo(0, 0); });
-  window.addEventListener('popstate', ciz);
-  $('#kp-modal-close').addEventListener('click', modalKapat);
-  $('#kp-modal').addEventListener('click', (e) => { if (e.target.id === 'kp-modal') modalKapat(); });
+  // Tek sayfa (SPA) modu: index.html içinden tam sayfa yenilemesi olmadan kokpit ekranı açar
+  async function spaAc(secenek = {}) {
+    try {
+      const ok = await hazirlaOkul(secenek.okulId);
+      if (!ok) return;
+      await ciz();
+    } catch (e) {
+      hataCiz(e);
+    }
+  }
+
+  // SPA modunda #kp-view içindeki /index.html?page=... ve kokpit içi bağlantıları yakala (0ms geçiş)
+  function baglantiYakala() {
+    const v = $('#kp-view');
+    if (!v || v.dataset.spaBagli) return;
+    v.dataset.spaBagli = '1';
+    v.addEventListener('click', (e) => {
+      if (IS_STANDALONE || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest('a[href]');
+      if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
+      const raw = a.getAttribute('href') || '';
+      if (!raw || raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('/api/')) return;
+      const tam = new URL(raw, location.origin + location.pathname);
+      // 1) Yönetim paneli SPA sayfası (/index.html?page=...)
+      if (tam.pathname.endsWith('/index.html') && tam.searchParams.get('page') && window.App) {
+        e.preventDefault();
+        const hizli = a.closest('details.kp-hizli');
+        if (hizli) hizli.removeAttribute('open');
+        const pg = tam.searchParams.get('page');
+        const dt = {};
+        if (tam.searchParams.get('studentId')) dt.studentId = Number(tam.searchParams.get('studentId'));
+        if (tam.searchParams.get('examId')) dt.examId = Number(tam.searchParams.get('examId'));
+        if (tam.searchParams.get('className')) dt.className = tam.searchParams.get('className');
+        const islem = tam.searchParams.get('islem');
+        window.App.navigateTo(pg, dt).then(() => {
+          if (islem === 'ogrenci-ekle' && pg === 'students' && window.App.showAddStudentModal) window.App.showAddStudentModal();
+          if (islem === 'deneme-ekle' && pg === 'exams' && window.App.showAddExamModal) window.App.showAddExamModal();
+        });
+        return;
+      }
+      // 2) Kokpit ekranı (?okul=...#kademe, #sube/8-A, /okul-kokpiti.html?...)
+      if (tam.pathname.endsWith('/okul-kokpiti.html') || raw.startsWith('?') || raw.startsWith('#')) {
+        if (window.App && typeof window.App.openKokpitHref === 'function') {
+          e.preventDefault();
+          window.App.openKokpitHref(raw);
+        }
+      }
+    });
+  }
+
+  // Mobil çekmece (yalnızca standalone okul-kokpiti.html'de mevcut)
+  function mobilCekmeceKur() {
+    const btn = $('#kp-menu-toggle'), side = $('#kp-side'), ov = $('#kp-overlay'), cls = $('#kp-side-close');
+    if (!btn || !side) return;
+    btn.addEventListener('click', () => {
+      const acik = side.classList.toggle('open');
+      if (ov) ov.classList.toggle('active', acik);
+      btn.setAttribute('aria-expanded', acik ? 'true' : 'false');
+    });
+    if (ov) ov.addEventListener('click', cekmeceKapat);
+    if (cls) cls.addEventListener('click', cekmeceKapat);
+  }
+
+  window.addEventListener('hashchange', () => {
+    if (!IS_STANDALONE && !(window.App && window.App.currentPage === 'kokpit')) return;
+    cekmeceKapat();
+    ciz();
+    const m = $('#kp-main'); if (m) m.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  });
+  if (IS_STANDALONE) {
+    window.addEventListener('popstate', () => { cekmeceKapat(); ciz(); });
+  }
+  const mClose = $('#kp-modal-close'), mBox = $('#kp-modal');
+  if (mClose) mClose.addEventListener('click', modalKapat);
+  if (mBox) mBox.addEventListener('click', (e) => { if (e.target.id === 'kp-modal') modalKapat(); });
 
   // Diğer modüller (detay ekranları, aksiyonlar, raporlar) için ortak yardımcılar
   window.Kokpit = {
-    ST, api, okulYolu, filtreQS, esc, fmt, isaretli, yuzde, trTarih, kisaTarih, dersAd, kisaAd, DERS_AD, DERS_KISA,
+    ST, IS_STANDALONE, api, apiHizli, onbellekVar, onbellekYaz, bellekTemizle,
+    okulYolu, filtreQS, esc, fmt, isaretli, yuzde, trTarih, kisaTarih, dersAd, kisaAd, DERS_AD, DERS_KISA,
     toast, modalAc, modalKapat, baslikCiz, filtreBagla, sonDenemeMetni, iskelet, hataCiz, ciz, EKRANLAR, setParams, params,
-    bagla, menuCiz, turAd, kademeCrumb,
+    bagla, menuCiz, turAd, kademeCrumb, spaAc, rota,
   };
-  document.addEventListener('DOMContentLoaded', basla);
-  if (document.readyState !== 'loading') basla();
+
+  const initDom = () => {
+    baglantiYakala();
+    mobilCekmeceKur();
+    if (IS_STANDALONE) basla();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initDom);
+  else initDom();
 })();

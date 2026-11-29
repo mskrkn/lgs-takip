@@ -129,7 +129,7 @@ OMR_QUESTION_COUNT_MAX = getattr(omr_form, "QUESTION_COUNT_MAX", 100)
 import omr_pipeline
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "yetki_veritabani.db")
+DB_PATH = os.environ.get("EDUPUSULA_DB_PATH") or os.path.join(BASE_DIR, "yetki_veritabani.db")
 SECRET_PATH = os.path.join(BASE_DIR, ".flask_secret_key")
 UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
 QUESTION_IMAGES_DIR = os.path.join(UPLOADS_DIR, "questions")
@@ -2637,6 +2637,17 @@ def init_db():
             created_at TEXT NOT NULL,
             read_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS teacher_student_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            organization_id INTEGER,
+            student_id INTEGER NOT NULL,
+            teacher_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            category TEXT NOT NULL DEFAULT 'genel',
+            note TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_teacher_student_notes_sid ON teacher_student_notes(student_id);
         """
     )
     _fix_parent_students_fk(conn)
@@ -3196,7 +3207,7 @@ def root():
         # girince kokpit acilir. Veri Giris Admini ve platform hesaplari eskisi
         # gibi yonetim paneline duser; panel her zaman /index.html'de.
         if kokpit.varsayilan_acilis(get_db()):
-            return redirect("/okul-kokpiti.html")
+            return kokpit.okul_kabugu_index(get_db()) or _safe_send("index.html")
         return _safe_send("index.html")
     if role == "teacher":
         # Yetki devredilmis (delege) bir ogretmense hesap ekleme/listeleme
@@ -6008,17 +6019,15 @@ def api_platform_add_result():
 @login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
 def api_platform_admin_data():
     """Bu okula platform admin'in (Aktif Okul üzerinden) DOĞRUDAN eklediği
-    source='platform_admin' öğrenci/deneme/sonuçları döner - okulun kendi
-    tarayıcısı (js/app.js init()) bunu çekip yerel Dexie'ye (salt-okunur
-    olarak) işler ki bu kayıtlar okulun kendi Anasayfa/Öğrenciler/Denemeler/
-    Raporlar ekranlarında da görünsün. exams/results.data_json zaten yerel
-    Dexie obje şekliyle bire bir aynı (bkz. api_platform_add_exam/
-    api_platform_add_result) - sadece json.loads yeterli; students düz
-    sütunlardan camelCase'e çevrilir."""
+    source='platform_admin' öğrenci/deneme/sonuçları döner."""
     db = get_db()
     org_id = _effective_org_id(db)
     if org_id is None:
         return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+
+    surum = kokpit.veri_surumu(db, org_id)
+    if request.args.get("surum") == str(surum):
+        return jsonify({"organizationId": org_id, "degismedi": True, "surum": surum})
 
     student_rows = db.execute(
         "SELECT id, school_number, first_name, last_name, class_name FROM students "
@@ -6044,7 +6053,7 @@ def api_platform_admin_data():
     removed = [r[0] - offset for r in db.execute(
         "SELECT student_id FROM student_tombstones WHERE organization_id=?", (org_id,)).fetchall()]
     return jsonify({"students": students, "exams": exams, "results": results,
-                    "removedStudentIds": removed})
+                    "removedStudentIds": removed, "surum": surum})
 
 
 # ============================================================
@@ -8807,7 +8816,15 @@ def _build_teacher_insights(db, student_ids):
             })
 
     # ---- 3) Sınıf net trendi (son 10 deneme) + en başarılı öğrenci ----
-    exam_order = db.execute("SELECT id, name, date FROM exams ORDER BY date ASC").fetchall()
+    st_org_row = db.execute("SELECT organization_id FROM students WHERE id = ?", (student_ids[0],)).fetchone()
+    st_org_id = st_org_row["organization_id"] if st_org_row else None
+    if st_org_id is not None:
+        exam_order = db.execute(
+            "SELECT id, name, date FROM exams WHERE organization_id = ? ORDER BY date ASC",
+            (st_org_id,),
+        ).fetchall()
+    else:
+        exam_order = db.execute("SELECT id, name, date FROM exams ORDER BY date ASC").fetchall()
     trend_exams = []
     for e in exam_order:
         nets = [r["totalNet"] for results in general_by_student.values() for r in results if r["examId"] == e["id"]]
@@ -8903,12 +8920,39 @@ def _build_teacher_insights(db, student_ids):
 
 
 @app.route("/api/teacher/insights")
-@login_required(role="teacher", permission="students.view")
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
 def api_teacher_insights():
     db = get_db()
-    insights = _build_teacher_insights(db, get_viewable_student_ids(db))
+    org_id = _effective_org_id(db)
+    allowed_ids = get_viewable_student_ids(db)
+    class_filter = (request.args.get("class_name") or "").strip()
+    if allowed_ids is None:
+        if class_filter and class_filter != "__all__":
+            rows = db.execute(
+                "SELECT id FROM students WHERE organization_id = ? AND class_name = ?",
+                (org_id, class_filter),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT id FROM students WHERE organization_id = ?",
+                (org_id,),
+            ).fetchall()
+        target_ids = [r["id"] for r in rows]
+    elif not allowed_ids:
+        target_ids = []
+    else:
+        if class_filter and class_filter != "__all__":
+            ph = ",".join("?" * len(allowed_ids))
+            rows = db.execute(
+                f"SELECT id FROM students WHERE id IN ({ph}) AND class_name = ?",
+                (*allowed_ids, class_filter),
+            ).fetchall()
+            target_ids = [r["id"] for r in rows]
+        else:
+            target_ids = list(allowed_ids)
+    insights = _build_teacher_insights(db, target_ids)
     if not insights:
-        return jsonify({"error": "Sınıfınıza kayıtlı öğrenci bulunamadı."}), 404
+        return jsonify({"error": "Seçili kapsamda kayıtlı öğrenci bulunamadı."}), 404
     return jsonify(insights)
 
 
@@ -9330,6 +9374,26 @@ def api_teacher_class_summary():
         exam, prev = _pick_exam(g_exams, exam_id if only_grade else None)
         block = _grade_block(g, exam, prev, results_by_exam, students, visible, own, focus_key=my_subject)
         block["exams"] = [_exam_meta(e, ("id", "name", "date")) for e in g_exams]
+        # Sube kartlarinda son 6 denemenin mini trend grafigi (sparkline) icin
+        chrono_exams = list(reversed(g_exams[:6]))
+        if len(chrono_exams) >= 2:
+            cls_students = {}
+            for s in students:
+                if _grade_of_class(s["class_name"]) == g:
+                    cls_students.setdefault(s["class_name"], []).append(s["id"])
+            for c_card in block["classes"]:
+                sids = cls_students.get(c_card["className"], [])
+                pts = []
+                for ce in chrono_exams:
+                    rmap = results_by_exam.get(ce["id"], {})
+                    maps = [rmap[sid] for sid in sids if sid in rmap]
+                    if not maps:
+                        continue
+                    c_avg, c_subj = _agg(maps)
+                    val = c_subj.get(my_subject) if (my_subject and c_subj.get(my_subject) is not None) else c_avg
+                    if val is not None:
+                        pts.append({"exam": ce["name"], "net": val})
+                c_card["sparkline"] = pts
         grades.append(block)
     return jsonify({
         "mySubject": my_subject,
@@ -9640,13 +9704,60 @@ def api_teacher_exam_detail(exam_id):
     })
 
 
+def _ensure_teacher_notes_table(db):
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS teacher_student_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            organization_id INTEGER,
+            student_id INTEGER NOT NULL,
+            teacher_user_id INTEGER NOT NULL,
+            category TEXT NOT NULL DEFAULT 'genel',
+            note TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"""
+    )
+
+
+def _student_teacher_notes(db, student_id, st_row):
+    _ensure_teacher_notes_table(db)
+    uid = session.get("user_id")
+    role = session.get("role")
+    cls_name = st_row["class_name"] if st_row else None
+    can_see_all = role in ("admin", "super_admin") or (
+        role == "teacher" and session.get("homeroom_class_name") and session.get("homeroom_class_name") == cls_name
+    )
+    if can_see_all:
+        rows = db.execute(
+            "SELECT n.id, n.category, n.note, n.created_at, n.teacher_user_id, u.display_name, u.subject "
+            "FROM teacher_student_notes n LEFT JOIN users u ON u.id = n.teacher_user_id "
+            "WHERE n.student_id = ? ORDER BY n.id DESC LIMIT 50",
+            (student_id,),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT n.id, n.category, n.note, n.created_at, n.teacher_user_id, u.display_name, u.subject "
+            "FROM teacher_student_notes n LEFT JOIN users u ON u.id = n.teacher_user_id "
+            "WHERE n.student_id = ? AND n.teacher_user_id = ? ORDER BY n.id DESC LIMIT 50",
+            (student_id, uid),
+        ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "category": r["category"] or "genel",
+            "note": r["note"],
+            "createdAt": r["created_at"],
+            "teacherName": r["display_name"] or "Öğretmen",
+            "teacherSubject": r["subject"] or "",
+            "canDelete": role in ("admin", "super_admin") or r["teacher_user_id"] == uid,
+        }
+        for r in rows
+    ]
+
+
 @app.route("/api/teacher/student/<int:student_id>")
 @login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
 def api_teacher_student_detail(student_id):
-    """Öğretmenin kendi sınıfındaki tek bir öğrencinin ayrıntılı raporu (deneme
-    geçmişi, net trendi, konu analizi, Başarı Pusulası) - veli tarafındaki
-    _build_student_report ile aynı veri şekli, yalnızca kendi sınıfıyla
-    sınırlı erişim (bkz. can_view_student -> get_allowed_student_ids)."""
+    """Öğretmenin kendi sınıfındaki tek bir öğrencinin ayrıntılı raporu."""
     db = get_db()
     if not can_view_student_readonly(db, student_id):
         return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
@@ -9654,18 +9765,143 @@ def api_teacher_student_detail(student_id):
     report = _build_student_report(db, student_id, exam_id=exam_id)
     if not report:
         return jsonify({"error": "Öğrenci kaydı bulunamadı."}), 404
-    # Öğrenci detayındaki "🎯 Kazanım Denemeleri" sekmesi (veli/öğrenci
-    # portalıyla aynı veri) - bkz. Genel/Kazanım birleştirme planı.
     report["masteryTrend"] = _build_mastery_trend(db, student_id)
-    # "Tüm Deneme Geçmişi" tablosu: HER Genel Deneme için sınıf + okul (kademe)
-    # sırası (öğretmen tam sırayı görür; öğrenci panelindeki "alt yarıda numara
-    # yok" kuralı yalnızca öğrencinin kendi ekranı için).
     st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
     report["examRanks"] = {
         str(r["examId"]): _exam_ranks(db, r["examId"], st, r["totalNet"])
         for r in report.get("generalResults") or []
     } if st else {}
+    report["mySubject"] = _session_teacher_subject_key(db)
+    report["teacherNotes"] = _student_teacher_notes(db, student_id, st)
     return jsonify(report)
+
+
+@app.route("/api/teacher/student/<int:student_id>/notes", methods=["GET", "POST"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
+def api_teacher_student_notes(student_id):
+    db = get_db()
+    if not can_view_student_readonly(db, student_id):
+        return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
+    st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
+    if not st:
+        return jsonify({"error": "Öğrenci bulunamadı."}), 404
+    if request.method == "GET":
+        return jsonify({"notes": _student_teacher_notes(db, student_id, st)})
+    data = request.get_json(silent=True) or {}
+    note = (data.get("note") or "").strip()[:1000]
+    category = (data.get("category") or "genel").strip()[:40]
+    if not note:
+        return jsonify({"error": "Not metni boş olamaz."}), 400
+    _ensure_teacher_notes_table(db)
+    db.execute(
+        "INSERT INTO teacher_student_notes (organization_id, student_id, teacher_user_id, category, note, created_at) "
+        "VALUES (?,?,?,?,?,?)",
+        (st["organization_id"], student_id, session["user_id"], category, note, datetime.now().isoformat(timespec="seconds")),
+    )
+    db.commit()
+    return jsonify({"ok": True, "notes": _student_teacher_notes(db, student_id, st)})
+
+
+@app.route("/api/teacher/student/<int:student_id>/notes/<int:note_id>", methods=["DELETE"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
+def api_teacher_delete_student_note(student_id, note_id):
+    db = get_db()
+    if not can_view_student_readonly(db, student_id):
+        return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
+    st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
+    _ensure_teacher_notes_table(db)
+    row = db.execute("SELECT teacher_user_id FROM teacher_student_notes WHERE id = ? AND student_id = ?", (note_id, student_id)).fetchone()
+    if not row:
+        return jsonify({"error": "Not bulunamadı."}), 404
+    if session.get("role") not in ("admin", "super_admin") and row["teacher_user_id"] != session.get("user_id"):
+        return jsonify({"error": "Yalnızca kendi eklediğiniz notu silebilirsiniz."}), 403
+    db.execute("DELETE FROM teacher_student_notes WHERE id = ?", (note_id,))
+    db.commit()
+    return jsonify({"ok": True, "notes": _student_teacher_notes(db, student_id, st)})
+
+
+@app.route("/api/teacher/homeroom/overview")
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
+def api_teacher_homeroom_overview():
+    """Sınıf rehber öğretmeninin (veya yöneticinin) tek bir sınıf için bütünsel
+    katılım, net, ödev tamamlama ve veli bağlantı özeti."""
+    db = get_db()
+    org_id, own, school_wide = _summary_scope(db)
+    req_cls = (request.args.get("class_name") or "").strip()
+    homeroom = session.get("homeroom_class_name") if session.get("role") == "teacher" else None
+    cls_name = req_cls or homeroom or (own[0] if own else None)
+    if not cls_name or not _can_view_class(own, school_wide, cls_name):
+        return jsonify({"error": "Rehber sınıf bulunamadı veya erişim yetkiniz yok."}), 403
+    students = db.execute(
+        "SELECT id, school_number, first_name, last_name, class_name FROM students "
+        "WHERE organization_id = ? AND class_name = ? ORDER BY last_name, first_name",
+        (org_id, cls_name),
+    ).fetchall()
+    grade = _grade_of_class(cls_name)
+    exams, results_by_exam, _, _ = _load_general_exam_data(db, org_id)
+    g_exams = _exams_for_grade(exams, grade) if grade else []
+    parent_linked = {
+        r[0] for r in db.execute(
+            "SELECT DISTINCT ps.student_id FROM parent_students ps "
+            "JOIN students s ON s.id = ps.student_id "
+            "JOIN users u ON u.id = ps.parent_user_id "
+            "WHERE s.organization_id = ? AND s.class_name = ? AND COALESCE(u.active, 1) = 1",
+            (org_id, cls_name),
+        ).fetchall()
+    }
+    active_assignments = [
+        r["id"] for r in db.execute(
+            "SELECT id FROM assignments WHERE organization_id = ? AND class_name = ? AND status = 'active'",
+            (org_id, cls_name),
+        ).fetchall()
+    ]
+    sub_counts = {}
+    if active_assignments:
+        ph = ",".join("?" * len(active_assignments))
+        for r in db.execute(
+            f"SELECT student_id, COUNT(DISTINCT assignment_id) cnt FROM assignment_submissions "
+            f"WHERE assignment_id IN ({ph}) GROUP BY student_id",
+            tuple(active_assignments),
+        ).fetchall():
+            sub_counts[r["student_id"]] = r["cnt"]
+    _ensure_teacher_notes_table(db)
+    note_counts = {
+        r["student_id"]: r["cnt"]
+        for r in db.execute(
+            "SELECT student_id, COUNT(*) cnt FROM teacher_student_notes WHERE organization_id = ? GROUP BY student_id",
+            (org_id,),
+        ).fetchall()
+    }
+    out_students = []
+    for s in students:
+        sid = s["id"]
+        entered_nets = []
+        for ge in reversed(g_exams):
+            rmap = results_by_exam.get(ge["id"], {})
+            if sid in rmap:
+                entered_nets.append(calc_total_net(rmap[sid]))
+        out_students.append({
+            "id": sid,
+            "schoolNumber": s["school_number"] or "",
+            "name": f"{s['first_name'] or ''} {s['last_name'] or ''}".strip(),
+            "enteredExams": len(entered_nets),
+            "totalExams": len(g_exams),
+            "missedExams": max(0, len(g_exams) - len(entered_nets)),
+            "latestNet": entered_nets[-1] if entered_nets else None,
+            "avgNet": round(sum(entered_nets) / len(entered_nets), 2) if entered_nets else None,
+            "assignmentsSubmitted": sub_counts.get(sid, 0),
+            "assignmentsTotal": len(active_assignments),
+            "hasParent": sid in parent_linked,
+            "notesCount": note_counts.get(sid, 0),
+        })
+    return jsonify({
+        "className": cls_name,
+        "isHomeroom": bool(homeroom and homeroom == cls_name),
+        "totalExams": len(g_exams),
+        "totalAssignments": len(active_assignments),
+        "parentLinkedCount": sum(1 for x in out_students if x["hasParent"]),
+        "students": out_students,
+    })
 
 
 @app.route("/api/teacher/student/<int:student_id>/skills")
@@ -9692,27 +9928,79 @@ def api_teacher_student_skills(student_id):
 @app.route("/api/teacher/message", methods=["POST"])
 @login_required()
 def api_teacher_send_message():
-    """Öğretmenin kendi sınıfından (ya da admin'in herhangi bir öğrenciye)
-    kısa bir mesaj/tebrik göndermesi - öğrenci bunu kendi panelinde görür
-    (bkz. api_student_overview)."""
-    if session.get("role") not in ("teacher", "admin"):
+    """Öğretmenin tek öğrenciye, seçili şubeye veya hedef öğrenci grubuna mesaj
+    göndermesi; isteğe bağlı olarak bağlı veli hesaplarına da bildirim düşürür."""
+    if session.get("role") not in ("teacher", "admin", "super_admin"):
         return jsonify({"error": "Bu işlem için yetkiniz yok."}), 403
     db = get_db()
     data = request.get_json(silent=True) or {}
-    student_id = data.get("studentId")
     message = (data.get("message") or "").strip()[:500]
+    if not message:
+        return jsonify({"error": "Mesaj metni gerekli."}), 400
 
-    if not student_id or not message:
-        return jsonify({"error": "Öğrenci ve mesaj metni gerekli."}), 400
-    if not can_view_student(db, student_id):
-        return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
+    raw_ids = []
+    if data.get("studentId"):
+        raw_ids = [int(data["studentId"])]
+    elif isinstance(data.get("studentIds"), list) and data["studentIds"]:
+        raw_ids = [int(x) for x in data["studentIds"] if str(x).isdigit()]
+    elif data.get("className"):
+        org_id = _effective_org_id(db)
+        cls_rows = db.execute(
+            "SELECT id FROM students WHERE organization_id = ? AND class_name = ?",
+            (org_id, str(data["className"]).strip()),
+        ).fetchall()
+        raw_ids = [r["id"] for r in cls_rows]
 
-    db.execute(
+    target_ids = []
+    seen = set()
+    for sid in raw_ids:
+        if sid not in seen and can_view_student(db, sid):
+            seen.add(sid)
+            target_ids.append(sid)
+
+    if not target_ids:
+        return jsonify({"error": "Mesaj gönderilecek yetkili öğrenci bulunamadı."}), 400
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    uid = session["user_id"]
+    db.executemany(
         "INSERT INTO teacher_messages (student_id, teacher_user_id, message, created_at) VALUES (?,?,?,?)",
-        (student_id, session["user_id"], message, datetime.now().isoformat()),
+        [(sid, uid, message, now_iso) for sid in target_ids],
     )
+
+    parent_count = 0
+    if data.get("notifyParents"):
+        u_row = db.execute("SELECT display_name FROM users WHERE id = ?", (uid,)).fetchone()
+        t_name = (u_row["display_name"] if u_row else None) or "Öğretmen"
+        notif_cols = {r[1] for r in db.execute("PRAGMA table_info(notifications)").fetchall()}
+        has_link = "link" in notif_cols
+        ph = ",".join("?" * len(target_ids))
+        p_rows = db.execute(
+            f"SELECT DISTINCT ps.parent_user_id, s.first_name, s.last_name "
+            f"FROM parent_students ps JOIN students s ON s.id = ps.student_id "
+            f"JOIN users u ON u.id = ps.parent_user_id "
+            f"WHERE ps.student_id IN ({ph}) AND COALESCE(u.active, 1) = 1",
+            tuple(target_ids),
+        ).fetchall()
+        by_parent = {}
+        for pr in p_rows:
+            by_parent.setdefault(pr["parent_user_id"], []).append(f"{pr['first_name'] or ''} {pr['last_name'] or ''}".strip())
+        for pid, s_names in by_parent.items():
+            title = f"{t_name} öğretmeninden mesaj ({', '.join(s_names)})"
+            if has_link:
+                db.execute(
+                    "INSERT INTO notifications (user_id, type, title, message, is_read, created_at, link) VALUES (?,?,?,?,0,?,?)",
+                    (pid, "veli_bildirim", title, message, now_iso, "/veli.html"),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO notifications (user_id, type, title, message, is_read, created_at) VALUES (?,?,?,?,0,?)",
+                    (pid, "veli_bildirim", title, message, now_iso),
+                )
+            parent_count += 1
+
     db.commit()
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "sentCount": len(target_ids), "parentCount": parent_count})
 
 
 # ============================================================
@@ -9739,6 +10027,21 @@ def api_teacher_approved_questions():
     org_id = _effective_org_id(db)
     if org_id is None:
         return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+    return jsonify(_teacher_question_pool(db, org_id))
+
+
+def _norm_difficulty(value):
+    """'Kolay' / 'kolay' / ' ORTA ' -> 'kolay' | 'orta' | 'zor'; tanınmayan -> None."""
+    v = (str(value or "")).strip().lower()
+    return v if v in ("kolay", "orta", "zor") else None
+
+
+def _teacher_question_pool(db, org_id):
+    """Öğretmenin ödevde kullanabileceği soruların birleşik listesi (native
+    published + Drive havuzu 'Aktif'). Her öğe kart/önizleme için gereken
+    her şeyi taşır: value ("native:ID" | "drive:REF"), imageUrl, zorluk
+    (kolay/orta/zor ya da None), kazanım kodu/adı. Ödev ekranı, AI ile
+    hazırlama ve yayın öncesi önizleme aynı listeyi kullanır."""
     rows = db.execute(
         "SELECT qb.id, qb.display_code, qb.question_text, qb.image_path, qb.subject_id, "
         "qb.topic_id, qb.difficulty, qb.grade_level, s.name as subject_name, t.name as topic_name "
@@ -9748,15 +10051,36 @@ def api_teacher_approved_questions():
         "ORDER BY s.name, qb.display_code",
         (org_id,),
     ).fetchall()
-    native_items = [{
-        "kaynak": "native_db",
-        "id": r["id"], "driveReferansId": None, "driveFileId": None,
-        "displayCode": r["display_code"],
-        "questionText": r["question_text"], "hasImage": bool(r["image_path"]),
-        "subjectId": r["subject_id"], "subjectName": r["subject_name"],
-        "topicId": r["topic_id"], "topicName": r["topic_name"], "difficulty": r["difficulty"],
-        "gradeLevel": (str(r["grade_level"]).strip() or None) if r["grade_level"] is not None else None,
-    } for r in rows]
+    # Native soruların kazanım etiketleri (birincil etiket önce).
+    native_kazanim = {}
+    try:
+        for t in db.execute(
+            "SELECT qct.question_id, n.code, n.name FROM question_curriculum_tags qct "
+            "JOIN curriculum_nodes n ON n.id = qct.curriculum_node_id "
+            "JOIN question_bank qb ON qb.id = qct.question_id "
+            "WHERE qb.organization_id = ? AND qb.status = 'published' AND n.level = 'kazanim' "
+            "ORDER BY qct.is_primary DESC, qct.weight DESC",
+            (org_id,),
+        ).fetchall():
+            native_kazanim.setdefault(t["question_id"], (t["code"], t["name"]))
+    except sqlite3.Error:
+        native_kazanim = {}
+
+    native_items = []
+    for r in rows:
+        kod, ad = native_kazanim.get(r["id"], (None, None))
+        native_items.append({
+            "kaynak": "native_db", "value": f"native:{r['id']}",
+            "id": r["id"], "driveReferansId": None, "driveFileId": None,
+            "displayCode": r["display_code"],
+            "questionText": r["question_text"], "hasImage": bool(r["image_path"]),
+            "imageUrl": f"/api/teacher/question-image/{r['id']}" if r["image_path"] else None,
+            "subjectId": r["subject_id"], "subjectName": r["subject_name"],
+            "topicId": r["topic_id"], "topicName": r["topic_name"],
+            "difficulty": _norm_difficulty(r["difficulty"]),
+            "kazanimKodu": kod, "kazanimAdi": ad,
+            "gradeLevel": (str(r["grade_level"]).strip() or None) if r["grade_level"] is not None else None,
+        })
 
     # Drive sorularinin dersi metin olarak gelir ("Matematik"); otomatik/akilli
     # mod ders listesi subjectId ile calistigi icin ayni adli native derse
@@ -9771,15 +10095,37 @@ def api_teacher_approved_questions():
     for d in soru_havuzu_merge.fetch_drive_questions_as_dto():
         sinif = d.get("sinif_duzeyi")
         drive_items.append({
-            "kaynak": "drive_havuzu",
+            "kaynak": "drive_havuzu", "value": f"drive:{d['soru_referans_id']}",
             "id": None, "driveReferansId": d["soru_referans_id"], "driveFileId": d["drive_file_id"],
             "displayCode": d["display_id"], "questionText": None, "hasImage": bool(d["drive_file_id"]),
+            "imageUrl": d.get("gorsel_url"),
             "subjectId": subject_ids_by_name.get((d["ders"] or "").strip().lower()), "subjectName": d["ders"],
-            "topicId": None, "topicName": d["konu_adi"], "difficulty": d["zorluk_derecesi"],
+            "topicId": None, "topicName": d["konu_adi"],
+            "difficulty": _norm_difficulty(d["zorluk_derecesi"]),
+            "kazanimKodu": d.get("kazanim_kodu"), "kazanimAdi": d.get("kazanim_adi"),
             "gradeLevel": (str(sinif).strip() or None) if sinif is not None else None,
         })
 
-    return jsonify(native_items + drive_items)
+    return native_items + drive_items
+
+
+@app.route("/api/teacher/question-image/<int:question_id>")
+@login_required(role=("teacher", "admin", "super_admin"), permission="questions.view")
+def api_teacher_question_image(question_id):
+    """Ödev ekranındaki soru kartı/önizleme görseli. Admin ucu
+    (/api/admin/question-bank/image) öğretmene 403 verdiği için ayrı uç;
+    yalnızca kendi okulunun YAYINLANMIŞ sorularını sunar."""
+    db = get_db()
+    org_id = _effective_org_id(db)
+    row = db.execute(
+        "SELECT image_path, organization_id, status FROM question_bank WHERE id=?", (question_id,)
+    ).fetchone()
+    if (not row or org_id is None or row["organization_id"] != org_id
+            or row["status"] != "published" or not row["image_path"]):
+        return jsonify({"error": "Bulunamadı."}), 404
+    resp = send_from_directory(QUESTION_IMAGES_DIR, os.path.basename(row["image_path"]))
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
 
 
 def _teacher_can_use_class(class_name):
@@ -9966,6 +10312,219 @@ def _smart_select_questions_for_student(db, org_id, student_id, subject_id, grad
     return selected
 
 
+def _explicit_items(db, org_id, values):
+    """Öğretmenin (ya da önizlemenin) açıkça verdiği sıralı soru listesini
+    ("native:ID" / "drive:REF") doğrular ve ödev öğelerine çevirir. Sıra
+    korunur, tekrarlar ayıklanır. Dönüş: (items, None) ya da (None, hata)."""
+    values = list(dict.fromkeys(str(v) for v in (values or [])))
+    question_ids, drive_question_ids = [], []
+    for v in values:
+        kind, _, ref = v.partition(':')
+        if kind == 'native' and ref.isdigit():
+            question_ids.append(int(ref))
+        elif kind == 'drive' and ref:
+            drive_question_ids.append(ref)
+        else:
+            return None, (jsonify({"error": f"Geçersiz soru: {v}"}), 400)
+    if not values:
+        return None, (jsonify({"error": "En az bir soru seçilmeli."}), 400)
+    items = []
+    if question_ids:
+        placeholders = ",".join("?" * len(question_ids))
+        valid_rows = db.execute(
+            f"SELECT id FROM question_bank WHERE id IN ({placeholders}) AND organization_id = ? AND status = 'published'",
+            (*question_ids, org_id),
+        ).fetchall()
+        if len({r["id"] for r in valid_rows}) != len(set(question_ids)):
+            return None, (jsonify({"error": "Seçilen sorulardan biri veya birden fazlası bulunamadı ya da henüz yayınlanmamış."}), 400)
+        items.extend({"kaynak": "native_db", "question_bank_id": qid} for qid in question_ids)
+
+    if drive_question_ids:
+        # Bolum 7: Drive havuzuna erisilemiyorsa (cache bos/hata) net bir
+        # hata donuyoruz - sessizce "bulunamadi" gibi yanlis bir mesaj
+        # yerine ogretmen gercek nedeni gorsun.
+        drive_status = soru_havuzu_drive.get_status()
+        if not drive_status["configured"]:
+            return None, (jsonify({"error": "Drive Soru Havuzu yapılandırılmamış."}), 400)
+        drive_by_id = {
+            d["soru_id"]: d for d in soru_havuzu_drive.get_all_questions()
+            if (d.get("durum") or "").strip().lower() == "aktif"
+        }
+        missing = [rid for rid in drive_question_ids if rid not in drive_by_id]
+        if missing:
+            return None, (jsonify({"error": f"Drive havuzunda bulunamayan/aktif olmayan soru(lar): {', '.join(missing)}"}), 400)
+        for rid in drive_question_ids:
+            d = drive_by_id[rid]
+            items.append({
+                "kaynak": "drive_havuzu",
+                "drive_soru_referans_id": rid,
+                "drive_file_id": d.get("drive_file_id"),
+            })
+    by_value = {_item_value(i): i for i in items}
+    return [by_value[v] for v in values], None
+
+
+def _item_value(item):
+    """Ödev öğesinin istemcideki kimliği: "native:ID" | "drive:REF"."""
+    if item["kaynak"] == "native_db":
+        return f"native:{item['question_bank_id']}"
+    return f"drive:{item['drive_soru_referans_id']}"
+
+
+def _build_assignment_sets(db, org_id, data, mode, class_name):
+    """Ödev oluşturma ve yayın öncesi önizlemenin ORTAK soru seçimi.
+    Dönüş: (sets, None) ya da (None, (jsonify(...), kod)). sets:
+    [(student_id_or_None, [item, ...])] - api_teacher_create_assignment
+    bunları olduğu gibi yazar, önizleme ucu ise sadece gösterir."""
+    # (student_id, [item, ...]) - her item {"kaynak":"native_db","question_bank_id":id}
+    # ya da {"kaynak":"drive_havuzu","drive_soru_referans_id":uuid,"drive_file_id":fid}.
+    # manual/auto'da tum liste tek bir None student_id (paylasimli) tasir,
+    # smart'ta ogrenci basina ayri liste.
+    assignments_to_insert = []  # [(student_id_or_None, [item, ...])]
+
+    if mode == "manual":
+        values = data.get("questionValues")
+        if values is None:
+            # Eski istemci: ayri native/Drive listeleri (once native, sonra Drive).
+            question_ids = data.get("questionIds") or []
+            drive_question_ids = data.get("driveQuestionIds") or []
+            if not isinstance(question_ids, list) or not isinstance(drive_question_ids, list):
+                return None, (jsonify({"error": "En az bir soru seçilmeli."}), 400)
+            values = [f"native:{q}" for q in question_ids] + [f"drive:{d}" for d in drive_question_ids]
+        if not isinstance(values, list):
+            return None, (jsonify({"error": "En az bir soru seçilmeli."}), 400)
+        items, err = _explicit_items(db, org_id, values)
+        if err:
+            return None, err
+        assignments_to_insert.append((None, items))
+
+    elif mode == "auto" and isinstance(data.get("questionValues"), list):
+        # Öğretmen önizlemede seti gördü (ve belki bazı soruları değiştirdi):
+        # yeniden rastgele seçmek yerine TAM OLARAK o set yayınlanır.
+        items, err = _explicit_items(db, org_id, data["questionValues"])
+        if err:
+            return None, err
+        assignments_to_insert.append((None, items))
+
+    elif mode == "smart" and isinstance(data.get("smartSets"), dict):
+        # Önizlemede gösterilen öğrenci bazlı setler aynen yayınlanır.
+        class_students = {r["id"] for r in db.execute(
+            "SELECT id FROM students WHERE organization_id=? AND class_name=?", (org_id, class_name),
+        ).fetchall()}
+        for sid_raw, values in data["smartSets"].items():
+            try:
+                sid = int(sid_raw)
+            except (TypeError, ValueError):
+                return None, (jsonify({"error": "Geçersiz öğrenci."}), 400)
+            if sid not in class_students:
+                return None, (jsonify({"error": "Öğrenci bu şubede değil."}), 400)
+            items, err = _explicit_items(db, org_id, values)
+            if err:
+                return None, err
+            assignments_to_insert.append((sid, items))
+        if not assignments_to_insert:
+            return None, (jsonify({"error": "Bu ders için hiçbir öğrenciye uygun soru bulunamadı."}), 404)
+
+    elif mode == "auto":
+        subject_id = data.get("subjectId")
+        topic_id = data.get("topicId")
+        difficulty = (data.get("difficulty") or "").strip() or None
+        try:
+            count = int(data.get("questionCount") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if not subject_id or count < 1:
+            return None, (jsonify({"error": "Ders ve soru sayısı gerekli."}), 400)
+        # Sube adindan sinif duzeyi ("7/A" -> "7"): 7. sinifa 5./8. sinif
+        # sorusu gitmesin. Akilli mod bunu zaten ogrenci bazinda yapiyordu.
+        grade_level = _class_grade(class_name)
+
+        # Faz 7 (bölüm 6): önce native'den TÜM eşleşen adaylar (LIMIT YOK,
+        # 10000 sadece kaçak/anormal veriye karşı güvenlik sınırı) + Drive
+        # havuzundan aynı kritere uyan tüm adaylar tek bir havuzda birleşip
+        # KARIŞTIRILIR, sonra `count` kadarı çekilir - "her iki kaynaktan da
+        # rastgele seçim" (bölüm 6) sadece native tükenince Drive'a
+        # düşülmesinden farklı, gerçekten karışık bir sonuç verir.
+        native_ids = _auto_select_questions(db, org_id, subject_id, topic_id, difficulty, 10000, grade_level=grade_level)
+        candidates = [{"kaynak": "native_db", "question_bank_id": qid} for qid in native_ids]
+
+        subject_row = db.execute("SELECT name FROM subjects WHERE id=?", (subject_id,)).fetchone()
+        topic_row = db.execute("SELECT name FROM topics WHERE id=?", (topic_id,)).fetchone() if topic_id else None
+        subject_name = subject_row["name"] if subject_row else None
+        if subject_name:
+            drive_candidates = _auto_select_drive_questions(
+                subject_name, topic_row["name"] if topic_row else None, difficulty, grade_level=grade_level
+            )
+            candidates.extend({
+                "kaynak": "drive_havuzu",
+                "drive_soru_referans_id": d["soru_referans_id"],
+                "drive_file_id": d["drive_file_id"],
+            } for d in drive_candidates)
+
+        if not candidates:
+            return None, (jsonify({"error": "Bu filtrelerle eşleşen yayınlanmış soru bulunamadı."}), 404)
+        random.shuffle(candidates)
+        assignments_to_insert.append((None, candidates[:count]))
+
+    else:  # smart
+        subject_id = data.get("subjectId")
+        try:
+            count = int(data.get("questionCount") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if not subject_id or count < 1:
+            return None, (jsonify({"error": "Ders ve soru sayısı gerekli."}), 400)
+        students = db.execute(
+            "SELECT id, class_name FROM students WHERE organization_id=? AND class_name=?",
+            (org_id, class_name),
+        ).fetchall()
+        if not students:
+            return None, (jsonify({"error": "Bu sınıfta öğrenci bulunamadı."}), 404)
+        for s in students:
+            grade_level = _class_grade(s["class_name"]) or (s["class_name"] or "").split("/")[0].strip()
+            items = _smart_select_questions_for_student(db, org_id, s["id"], subject_id, grade_level, count)
+            if items:
+                assignments_to_insert.append((s["id"], items))
+        if not assignments_to_insert:
+            return None, (jsonify({"error": "Bu ders için hiçbir öğrenciye uygun soru bulunamadı."}), 404)
+    return assignments_to_insert, None
+
+
+@app.route("/api/teacher/assignments/preview", methods=["POST"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.create")
+def api_teacher_preview_assignment():
+    """Yayınlamadan önce hangi soruların gideceğini gösterir - oluşturma
+    ucuyla AYNI seçim (_build_assignment_sets), ama hiçbir şey yazılmaz.
+    Dönüş: {"mode", "shared": [value...] | None, "students": [{id, name,
+    values}] | None}. Soru ayrıntıları istemcideki havuz listesinden okunur."""
+    db = get_db()
+    org_id = _effective_org_id(db)
+    if org_id is None:
+        return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+    data = request.get_json(silent=True) or {}
+    mode = (data.get("mode") or "manual").strip().lower()
+    if mode not in ("manual", "auto", "smart"):
+        return jsonify({"error": "Geçersiz ödev modu."}), 400
+    class_name = (data.get("className") or "").strip()
+    if not class_name:
+        return jsonify({"error": "Şube seçin."}), 400
+    if not _teacher_can_use_class(class_name):
+        return jsonify({"error": "Bu sınıfa ödev verme yetkiniz yok."}), 403
+    sets, err = _build_assignment_sets(db, org_id, data, mode, class_name)
+    if err:
+        return err
+    if mode != "smart":
+        return jsonify({"mode": mode, "shared": [_item_value(i) for i in sets[0][1]], "students": None})
+    names = {r["id"]: f"{r['first_name']} {r['last_name']}" for r in db.execute(
+        "SELECT id, first_name, last_name FROM students WHERE organization_id=? AND class_name=?",
+        (org_id, class_name),
+    ).fetchall()}
+    students = [{"id": sid, "name": names.get(sid, str(sid)), "values": [_item_value(i) for i in items]}
+                for sid, items in sets]
+    students.sort(key=lambda s: s["name"])
+    return jsonify({"mode": mode, "shared": None, "students": students})
+
+
 @app.route("/api/teacher/assignments", methods=["POST"])
 @login_required(role=("teacher", "admin", "super_admin"), permission="assignments.create")
 def api_teacher_create_assignment():
@@ -10000,118 +10559,9 @@ def api_teacher_create_assignment():
     if not _teacher_can_use_class(class_name):
         return jsonify({"error": "Bu sınıfa ödev verme yetkiniz yok."}), 403
 
-    # (student_id, [item, ...]) - her item {"kaynak":"native_db","question_bank_id":id}
-    # ya da {"kaynak":"drive_havuzu","drive_soru_referans_id":uuid,"drive_file_id":fid}.
-    # manual/auto'da tum liste tek bir None student_id (paylasimli) tasir,
-    # smart'ta ogrenci basina ayri liste.
-    assignments_to_insert = []  # [(student_id_or_None, [item, ...])]
-
-    if mode == "manual":
-        question_ids = data.get("questionIds") or []
-        drive_question_ids = data.get("driveQuestionIds") or []
-        if not isinstance(question_ids, list) or not isinstance(drive_question_ids, list) or not (question_ids or drive_question_ids):
-            return jsonify({"error": "En az bir soru seçilmeli."}), 400
-        # Ayni soru iki kez gelirse odevde iki kez yer almasin (sira korunur).
-        question_ids = list(dict.fromkeys(question_ids))
-        drive_question_ids = list(dict.fromkeys(drive_question_ids))
-
-        items = []
-        if question_ids:
-            placeholders = ",".join("?" * len(question_ids))
-            valid_rows = db.execute(
-                f"SELECT id FROM question_bank WHERE id IN ({placeholders}) AND organization_id = ? AND status = 'published'",
-                (*question_ids, org_id),
-            ).fetchall()
-            if len({r["id"] for r in valid_rows}) != len(set(question_ids)):
-                return jsonify({"error": "Seçilen sorulardan biri veya birden fazlası bulunamadı ya da henüz yayınlanmamış."}), 400
-            items.extend({"kaynak": "native_db", "question_bank_id": qid} for qid in question_ids)
-
-        if drive_question_ids:
-            # Bolum 7: Drive havuzuna erisilemiyorsa (cache bos/hata) net bir
-            # hata donuyoruz - sessizce "bulunamadi" gibi yanlis bir mesaj
-            # yerine ogretmen gercek nedeni gorsun.
-            drive_status = soru_havuzu_drive.get_status()
-            if not drive_status["configured"]:
-                return jsonify({"error": "Drive Soru Havuzu yapılandırılmamış."}), 400
-            drive_by_id = {
-                d["soru_id"]: d for d in soru_havuzu_drive.get_all_questions()
-                if (d.get("durum") or "").strip().lower() == "aktif"
-            }
-            missing = [rid for rid in drive_question_ids if rid not in drive_by_id]
-            if missing:
-                return jsonify({"error": f"Drive havuzunda bulunamayan/aktif olmayan soru(lar): {', '.join(missing)}"}), 400
-            for rid in drive_question_ids:
-                d = drive_by_id[rid]
-                items.append({
-                    "kaynak": "drive_havuzu",
-                    "drive_soru_referans_id": rid,
-                    "drive_file_id": d.get("drive_file_id"),
-                })
-
-        assignments_to_insert.append((None, items))
-
-    elif mode == "auto":
-        subject_id = data.get("subjectId")
-        topic_id = data.get("topicId")
-        difficulty = (data.get("difficulty") or "").strip() or None
-        try:
-            count = int(data.get("questionCount") or 0)
-        except (TypeError, ValueError):
-            count = 0
-        if not subject_id or count < 1:
-            return jsonify({"error": "Ders ve soru sayısı gerekli."}), 400
-        # Sube adindan sinif duzeyi ("7/A" -> "7"): 7. sinifa 5./8. sinif
-        # sorusu gitmesin. Akilli mod bunu zaten ogrenci bazinda yapiyordu.
-        grade_level = _class_grade(class_name)
-
-        # Faz 7 (bölüm 6): önce native'den TÜM eşleşen adaylar (LIMIT YOK,
-        # 10000 sadece kaçak/anormal veriye karşı güvenlik sınırı) + Drive
-        # havuzundan aynı kritere uyan tüm adaylar tek bir havuzda birleşip
-        # KARIŞTIRILIR, sonra `count` kadarı çekilir - "her iki kaynaktan da
-        # rastgele seçim" (bölüm 6) sadece native tükenince Drive'a
-        # düşülmesinden farklı, gerçekten karışık bir sonuç verir.
-        native_ids = _auto_select_questions(db, org_id, subject_id, topic_id, difficulty, 10000, grade_level=grade_level)
-        candidates = [{"kaynak": "native_db", "question_bank_id": qid} for qid in native_ids]
-
-        subject_row = db.execute("SELECT name FROM subjects WHERE id=?", (subject_id,)).fetchone()
-        topic_row = db.execute("SELECT name FROM topics WHERE id=?", (topic_id,)).fetchone() if topic_id else None
-        subject_name = subject_row["name"] if subject_row else None
-        if subject_name:
-            drive_candidates = _auto_select_drive_questions(
-                subject_name, topic_row["name"] if topic_row else None, difficulty, grade_level=grade_level
-            )
-            candidates.extend({
-                "kaynak": "drive_havuzu",
-                "drive_soru_referans_id": d["soru_referans_id"],
-                "drive_file_id": d["drive_file_id"],
-            } for d in drive_candidates)
-
-        if not candidates:
-            return jsonify({"error": "Bu filtrelerle eşleşen yayınlanmış soru bulunamadı."}), 404
-        random.shuffle(candidates)
-        assignments_to_insert.append((None, candidates[:count]))
-
-    else:  # smart
-        subject_id = data.get("subjectId")
-        try:
-            count = int(data.get("questionCount") or 0)
-        except (TypeError, ValueError):
-            count = 0
-        if not subject_id or count < 1:
-            return jsonify({"error": "Ders ve soru sayısı gerekli."}), 400
-        students = db.execute(
-            "SELECT id, class_name FROM students WHERE organization_id=? AND class_name=?",
-            (org_id, class_name),
-        ).fetchall()
-        if not students:
-            return jsonify({"error": "Bu sınıfta öğrenci bulunamadı."}), 404
-        for s in students:
-            grade_level = _class_grade(s["class_name"]) or (s["class_name"] or "").split("/")[0].strip()
-            items = _smart_select_questions_for_student(db, org_id, s["id"], subject_id, grade_level, count)
-            if items:
-                assignments_to_insert.append((s["id"], items))
-        if not assignments_to_insert:
-            return jsonify({"error": "Bu ders için hiçbir öğrenciye uygun soru bulunamadı."}), 404
+    assignments_to_insert, err = _build_assignment_sets(db, org_id, data, mode, class_name)
+    if err:
+        return err
 
     now = datetime.now().isoformat()
     cur = db.execute(
@@ -11094,9 +11544,12 @@ def api_ai_analyze_student(student_id):
 @app.route("/api/teacher/ai/generate-assignment", methods=["POST"])
 @login_required(role=("teacher", "admin", "super_admin"), permission="ai.generate_assignment")
 def api_ai_generate_assignment():
-    """Sinifin en zayif konularina gore onaylanmis soru bankasindan basit,
-    kural-tabanli bir soru onerisi - gercek bir icerik URETMEZ, var olan
-    onaylanmis sorular arasindan ESLESTIRIR."""
+    """"AI ile Hazırla": öğretmenin istediği zorluk dağılımına (kolay/orta/zor
+    adetleri) göre, havuzdan (native + Drive) şubenin sınıf düzeyine uygun
+    sorular seçer. Şubenin denemelerdeki zayıf kazanımlarına (kokpit
+    kazanım kırılımı) etiketli sorular her zorluk grubunda ÖNCE seçilir.
+    İçerik ÜRETMEZ; var olan onaylı sorular arasından seçer. Seçim istemciye
+    "value" listesi olarak döner, öğretmen önizlemede değiştirebilir."""
     db = get_db()
     org_id = _effective_org_id(db)
     if org_id is None:
@@ -11105,17 +11558,141 @@ def api_ai_generate_assignment():
     class_name = (data.get("className") or "").strip()
     if not class_name or not _teacher_can_use_class(class_name):
         return jsonify({"error": "Bu sınıf için öneri alma yetkiniz yok."}), 403
+    subject_name = (data.get("subjectName") or "").strip()
+    if not subject_name:
+        return jsonify({"error": "Ders seçin."}), 400
+    topic_name = (data.get("topicName") or "").strip().lower() or None
+    counts = {}
+    for d in ("kolay", "orta", "zor"):
+        try:
+            counts[d] = max(0, min(50, int((data.get("counts") or {}).get(d) or 0)))
+        except (TypeError, ValueError):
+            counts[d] = 0
+    if sum(counts.values()) < 1:
+        return jsonify({"error": "En az bir soru sayısı girin."}), 400
+    prioritize_weak = data.get("prioritizeWeak", True) is not False
+    skip_used = data.get("skipUsed", True) is not False
+    include_unknown_grade = bool(data.get("includeUnknownGrade"))
+    grade = _class_grade(class_name)
 
-    rows = db.execute(
-        "SELECT id, display_code FROM question_bank WHERE organization_id = ? AND status = 'published' "
-        "ORDER BY RANDOM() LIMIT 5",
-        (org_id,),
-    ).fetchall()
+    def _ok(q):
+        if (q.get("subjectName") or "").strip().lower() != subject_name.lower():
+            return False
+        if grade and q.get("gradeLevel") != grade:
+            if q.get("gradeLevel") or not include_unknown_grade:
+                return False
+        if topic_name and (q.get("topicName") or "").strip().lower() != topic_name:
+            return False
+        return True
+
+    pool = [q for q in _teacher_question_pool(db, org_id) if _ok(q)]
+    used = set()
+    if skip_used:
+        for r in db.execute(
+            "SELECT aq.question_bank_id, aq.drive_soru_referans_id FROM assignment_questions aq "
+            "JOIN assignments a ON a.id = aq.assignment_id "
+            "WHERE a.organization_id = ? AND a.class_name = ? AND a.status != 'cancelled'",
+            (org_id, class_name),
+        ).fetchall():
+            used.add(f"native:{r['question_bank_id']}" if r["question_bank_id"] else f"drive:{r['drive_soru_referans_id']}")
+        pool_fresh = [q for q in pool if q["value"] not in used]
+    else:
+        pool_fresh = pool
+
+    weak = _class_weak_kazanimlar(db, org_id, class_name, subject_name) if prioritize_weak else []
+
+    def _weak_hit(q):
+        kod = (q.get("kazanimKodu") or "").strip()
+        if not kod:
+            return None
+        for w in weak:
+            if kod == w["kod"] or kod.startswith(w["kod"] + ".") or w["kod"].startswith(kod + "."):
+                return w
+        return None
+
+    taken = set()
+    selected = []
+    missing = {}
+
+    def _take(candidates, need, label_for):
+        cands = [q for q in candidates if q["value"] not in taken]
+        random.shuffle(cands)
+        cands.sort(key=lambda q: 0 if _weak_hit(q) else 1)  # sort stabil: karisik kalir
+        out = []
+        for q in cands[:need]:
+            taken.add(q["value"])
+            w = _weak_hit(q)
+            reason = (f"Zayıf kazanım: {w['kod']} (%{round(w['dogruYuzde'])} doğru)" if w else label_for(q))
+            out.append({"value": q["value"], "difficulty": q.get("difficulty"), "reason": reason})
+        return out
+
+    for d in ("kolay", "orta", "zor"):
+        need = counts[d]
+        if not need:
+            continue
+        got = _take([q for q in pool_fresh if q.get("difficulty") == d], need, lambda q: f"Zorluk: {d}")
+        if len(got) < need:
+            # Zorluğu girilmemiş sorularla tamamla (öğretmen önizlemede görür).
+            got += _take([q for q in pool_fresh if not q.get("difficulty")], need - len(got),
+                         lambda q: "Zorluk bilgisi yok (eksik tamamlandı)")
+        if len(got) < need:
+            missing[d] = need - len(got)
+        selected.extend(got)
+
+    parts = [f"{len(selected)} soru seçildi"]
+    if weak:
+        parts.append("zayıf kazanımlara öncelik verildi: " + ", ".join(w["kod"] for w in weak[:4]))
+    elif prioritize_weak:
+        parts.append("bu şube için deneme verisinden zayıf kazanım bulunamadı, zorluğa göre seçildi")
+    if missing:
+        parts.append("eksik kalan: " + ", ".join(f"{n} {d}" for d, n in missing.items()))
+    if skip_used and used:
+        parts.append(f"bu şubeye daha önce verilen {len([q for q in pool if q['value'] in used])} soru atlandı")
     return jsonify({
-        "placeholder": True,
-        "suggestedQuestionIds": [r["id"] for r in rows],
-        "note": "Bu, yayınlanmış soru bankasından rastgele bir öneri - gerçek yapay zekâ destekli eşleştirme yakında.",
+        "selected": selected,
+        "weakKazanimlar": weak,
+        "missing": missing,
+        "poolSize": len(pool_fresh),
+        "note": "; ".join(parts) + ".",
     })
+
+
+def _class_weak_kazanimlar(db, org_id, class_name, subject_name, limit=6):
+    """Şubenin son denemelerinde doğru oranı %70'in altında kalan kazanımlar
+    (kokpit.kazanim_kirilimi). Veri yoksa ya da hesap hata verirse boş liste -
+    AI seçimi zorluğa göre devam eder. Dönüş: [{kod, ad, dogruYuzde}]."""
+    try:
+        import kokpit as _kp
+        import kokpit_hesap as _kh
+        grade = _class_grade(class_name)
+        if not grade:
+            return []
+        key = subject_name.strip().lower()
+        ders = None
+        srow = db.execute("SELECT code FROM subjects WHERE lower(name) = ? ORDER BY id LIMIT 1", (key,)).fetchone()
+        if srow and srow["code"] in _kh.DERS_AD:
+            ders = srow["code"]
+        if not ders:
+            by_name = {v.lower(): k for k, v in _kh.DERS_AD.items()}
+            by_name.update({"sosyal bilgiler": "inkilap", "fen": "fen", "t.c. inkılap tarihi ve atatürkçülük": "inkilap"})
+            ders = by_name.get(key)
+        if not ders:
+            return []
+        veri = _kp._okul_verisi(db, org_id, seviye=grade)
+        if veri.get("seviye") != grade:
+            return []
+        denemeler = sorted(veri["denemeler"], key=lambda d: (d["tarih"] or "", d["exam_id"]))[-6:]
+        rows = _kp.kazanim_kirilimi(db, org_id, grade, ders, [d["exam_id"] for d in denemeler], sube=class_name)
+        out = []
+        for r in rows:
+            if r["etiketsiz"] or r["cevap"] < 5 or r["dogruYuzde"] >= 70:
+                continue
+            kod, _, ad = r["kazanim"].partition(" - ")
+            out.append({"kod": kod.strip(), "ad": ad.strip() or kod.strip(), "dogruYuzde": r["dogruYuzde"]})
+        return out[:limit]
+    except Exception as exc:  # zayıf kazanım hesabı ödev hazırlamayı durdurmamalı
+        app.logger.warning("Zayıf kazanım hesaplanamadı (%s / %s): %s", class_name, subject_name, exc)
+        return []
 
 
 _AI_QUESTION_GENERATOR_SYSTEM_PROMPT = """Sen MEB ortaokul (5-8. sınıf) ve LGS müfredatına hakim uzman bir soru yazarısın.

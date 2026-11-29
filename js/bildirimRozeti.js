@@ -17,6 +17,7 @@
       })
       .catch(function () { /* yoksay */ });
   }
+  window.yenileBildirimRozeti = guncelle;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', guncelle);
   else guncelle();
   // Sekmeye geri donunce (ör. bildirimler sayfasindan) sayiyi tazele

@@ -8,13 +8,17 @@
    ============================================================ */
 html body.okul-kabuk {
   --ok-navy: #0B1530;
+  --ok-navy-hover: #17244A;
   --ok-orange: #F7A21B;
+  --ok-orange-text: #B45309;
   --ok-bg: #F1F5F9;
   --ok-text: #1E293B;
   --ok-muted: #64748B;
-  --ok-menu-w: 232px;
+  --ok-line: #E2E8F0;
+  --ok-menu-w: 242px;
   background: var(--ok-bg);
   color: var(--ok-text);
+  color-scheme: light;
   font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 html body.okul-kabuk::before, html body.okul-kabuk::after { display: none; }
@@ -30,24 +34,45 @@ html body.okul-kabuk .sidebar {
   padding: 20px 14px 0;
   color: #E2E8F0;
 }
-html body.okul-kabuk .sidebar-header { padding: 0 8px 18px; border: 0; }
+html body.okul-kabuk .sidebar-header { padding: 0 8px 16px; border: 0; }
 html body.okul-kabuk .sidebar-header::after { display: none; }
-html body.okul-kabuk .okul-kabuk-marka { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 800; font-size: 18px; text-decoration: none; }
-html body.okul-kabuk .okul-kabuk-isaret { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--ok-orange); color: var(--ok-navy); }
+html body.okul-kabuk .okul-kabuk-ust-satir { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+html body.okul-kabuk .okul-kabuk-marka { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 800; font-size: 18px; text-decoration: none; min-width: 0; }
+html body.okul-kabuk .okul-kabuk-isaret { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--ok-orange); color: var(--ok-navy); flex-shrink: 0; }
+html body.okul-kabuk .okul-kabuk-kapat {
+  display: none; width: 34px; height: 34px; border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .08);
+  color: #E2E8F0; font-size: 15px; font-weight: 700; cursor: pointer; place-items: center; flex-shrink: 0;
+}
+html body.okul-kabuk .okul-kabuk-kapat:hover { background: rgba(255, 255, 255, .16); color: #fff; }
 html body.okul-kabuk .sidebar-nav { padding: 0; display: flex; flex-direction: column; gap: 2px; }
-html body.okul-kabuk .nav-section-title { margin: 12px 12px 2px; padding: 0; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #94A3B8; }
+html body.okul-kabuk .nav-section-title { margin: 14px 12px 4px; padding: 0; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94A3B8; }
+html body.okul-kabuk .nav-section-title.okul-ilk-baslik { margin-top: 2px; }
 html body.okul-kabuk .nav-item {
-  display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0;
-  padding: 10px 12px; border-radius: 10px; color: #CBD5E1; background: none;
-  font-size: 14px; font-weight: 600; text-decoration: none; box-shadow: none; transform: none;
+  display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0;
+  padding: 9px 12px; border-radius: 10px; color: #CBD5E1; background: none;
+  font-size: 14px; font-weight: 600; text-decoration: none; box-shadow: none; transform: none; cursor: pointer;
+  transition: background .15s, color .15s;
 }
 html body.okul-kabuk .nav-item::before { display: none; }
+html body.okul-kabuk .nav-item .nav-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; font-size: 16px; flex-shrink: 0; color: #94A3B8; transition: color .15s;
+}
 html body.okul-kabuk .nav-item:hover { background: rgba(255, 255, 255, .07); color: #fff; transform: none; }
+html body.okul-kabuk .nav-item:hover .nav-icon { color: #E2E8F0; }
 html body.okul-kabuk .nav-item.active { background: rgba(247, 162, 27, .16); color: #fff; box-shadow: inset 3px 0 0 var(--ok-orange); }
+html body.okul-kabuk .nav-item.active .nav-icon { color: var(--ok-orange); }
+html body.okul-kabuk .okul-nav-rozet {
+  margin-left: auto; background: rgba(247, 162, 27, .2); color: #FDE68A;
+  border: 1px solid rgba(247, 162, 27, .45); border-radius: 999px;
+  padding: 1px 7px; font-size: 11px; font-weight: 800; line-height: 1.4;
+}
 html body.okul-kabuk .nav-item:focus-visible { outline: 3px solid #93C5FD; outline-offset: 2px; }
 html body.okul-kabuk .okul-kabuk-dis::after { content: "↗"; margin-left: auto; font-size: 12px; opacity: .6; }
 html body.okul-kabuk .sidebar-footer { margin-top: auto; border: 0; padding: 16px 8px calc(16px + env(safe-area-inset-bottom, 0)); }
 html body.okul-kabuk .okul-kabuk-alt { font-size: 13px; color: #94A3B8; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+html body.okul-kabuk .okul-kabuk-alt-kimlik { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 html body.okul-kabuk .okul-kabuk-alt strong { color: #fff; font-size: 14px; }
 html body.okul-kabuk .okul-kabuk-cikis { margin-top: 8px; min-height: 36px; padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(248, 113, 113, .45); background: rgba(248, 113, 113, .12); color: #FCA5A5; font-weight: 700; cursor: pointer; font-family: inherit; }
 html body.okul-kabuk .okul-kabuk-cikis:hover { background: rgba(248, 113, 113, .22); }
@@ -57,37 +82,301 @@ html body.okul-kabuk .header {
   background: var(--ok-bg);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border-bottom: 0;
+  border-bottom: 1px solid #E2E8F0;
   box-shadow: none;
 }
-html body.okul-kabuk .page-title { color: var(--ok-text); font-size: 24px; font-weight: 800; letter-spacing: -.01em; }
-html body.okul-kabuk .page-title span { color: var(--ok-muted); font-weight: 600; }
-/* "yakında" arama kutusu, iki kez tekrarlanan Edu AI düğmesi, tema düğmesi
-   (Okul Geneli yalnızca aydınlık) ve rol rozeti (menünün altında yazıyor) */
+html body.okul-kabuk .page-title,
+html body.okul-kabuk .stat-card .stat-value,
+html body.okul-kabuk .modal-header h2,
+html body.okul-kabuk .modal-title {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  -webkit-text-fill-color: var(--ok-navy) !important;
+  color: var(--ok-navy) !important;
+}
+html body.okul-kabuk .page-title { font-size: 24px; font-weight: 800; letter-spacing: -.01em; }
+html body.okul-kabuk .page-title span {
+  color: var(--ok-muted) !important;
+  -webkit-text-fill-color: var(--ok-muted) !important;
+  font-weight: 600;
+  font-size: 14px;
+  margin-left: 6px;
+}
+/* "yakında" arama kutusu, AI kısayol düğmesi, tema düğmesi ve rol rozeti */
 html body.okul-kabuk .header-search,
-html body.okul-kabuk .header-right > button.menu-toggle[title="Edu AI"],
+html body.okul-kabuk .header-right > button.menu-toggle,
 html body.okul-kabuk [data-theme-toggle],
 html body.okul-kabuk #role-badge { display: none !important; }
+html body.okul-kabuk #nav-back-btn,
+html body.okul-kabuk #menu-toggle {
+  background: #fff !important;
+  border: 1px solid #CBD5E1 !important;
+  color: var(--ok-navy) !important;
+  border-radius: 10px !important;
+  font-weight: 700;
+}
 html body.okul-kabuk .page-content { background: transparent; }
 html body.okul-kabuk .card,
 html body.okul-kabuk .stat-card {
-  background: #fff;
-  border: 0;
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 16px rgba(15, 23, 42, .04);
+  background: #fff !important;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 16px rgba(15, 23, 42, .03) !important;
+}
+html body.okul-kabuk .stat-card::before,
+html body.okul-kabuk .card::before { display: none !important; }
+html body.okul-kabuk .card-title { color: var(--ok-navy) !important; font-weight: 700; }
+
+/* Kurumsal Lacivert & Turuncu buton, sekme ve rozet birliği */
+html body.okul-kabuk .btn {
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+  font-family: inherit;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+html body.okul-kabuk .btn-primary {
+  background: var(--ok-navy) !important;
+  border: 1px solid var(--ok-navy) !important;
+  color: #fff !important;
+}
+html body.okul-kabuk .btn-primary:hover:not(:disabled) {
+  background: var(--ok-navy-hover) !important;
+  border-color: var(--ok-navy-hover) !important;
+  color: #fff !important;
+  transform: none;
+}
+html body.okul-kabuk .btn-secondary,
+html body.okul-kabuk .btn-outline,
+html body.okul-kabuk .btn-ghost {
+  background: #fff !important;
+  border: 1px solid #CBD5E1 !important;
+  color: var(--ok-text) !important;
+}
+html body.okul-kabuk .btn-secondary:hover:not(:disabled),
+html body.okul-kabuk .btn-outline:hover:not(:disabled),
+html body.okul-kabuk .btn-ghost:hover:not(:disabled) {
+  background: #F8FAFC !important;
+  color: var(--ok-navy) !important;
+  border-color: #94A3B8 !important;
+}
+html body.okul-kabuk .btn-warning {
+  background: var(--ok-orange) !important;
+  border: 1px solid var(--ok-orange) !important;
+  color: var(--ok-navy) !important;
+}
+html body.okul-kabuk .tab-btn.active,
+html body.okul-kabuk .filter-pill.active,
+html body.okul-kabuk .sub-tab.active {
+  background: var(--ok-navy) !important;
+  border-color: var(--ok-navy) !important;
+  color: #fff !important;
+  box-shadow: none !important;
 }
 
-/* masaüstünde menü Okul Geneli'ndeki gibi hep açık */
-@media (min-width: 901px) {
+/* masaüstünde (yeterli yükseklik + genişlik varken) menü hep açık */
+@media (min-width: 901px) and (min-height: 541px) {
   html body.okul-kabuk .sidebar { transform: none; }
   html body.okul-kabuk .main-content { margin-left: var(--ok-menu-w); }
   html body.okul-kabuk #menu-toggle,
-  html body.okul-kabuk .sidebar-overlay { display: none !important; }
+  html body.okul-kabuk .sidebar-overlay,
+  html body.okul-kabuk .mobile-bottom-nav,
+  html body.okul-kabuk .okul-kabuk-kapat { display: none !important; }
+  html body.okul-kabuk.okul-kokpit-aktif .header { display: none !important; }
+  html body.okul-kabuk.okul-kokpit-aktif .page-content { padding: 28px 32px 48px; }
 }
-/* telefonda çekmece olarak kalır; mobil alt çubuk da lacivert tonda */
-@media (max-width: 900px) {
-  html body.okul-kabuk .mobile-bottom-nav { background: #fff; border-top: 1px solid #E2E8F0; }
-  html body.okul-kabuk .mobile-nav-item.active { color: var(--ok-navy); }
+
+/* telefon ve kısa ekranlı yatay görünüm: sol menü çekmece olur */
+@media (max-width: 900px), (max-height: 540px) and (orientation: landscape) {
+  html body.okul-kabuk .main-content { margin-left: 0 !important; }
+  html body.okul-kabuk .sidebar {
+    box-shadow: 12px 0 36px rgba(11, 21, 48, .38);
+  }
+  html body.okul-kabuk .okul-kabuk-kapat { display: inline-grid; }
+  html body.okul-kabuk .header {
+    height: 52px;
+    padding: 0 14px;
+  }
+  html body.okul-kabuk .page-title { font-size: 18px; }
+}
+
+/* dikey telefon: başparmak erişimi için kurumsal aydınlık alt çubuk + dikey çekmece */
+@media (max-width: 900px) and (orientation: portrait) {
+  html body.okul-kabuk .mobile-bottom-nav {
+    display: flex !important;
+    height: calc(60px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 6px env(safe-area-inset-bottom, 0px);
+    background: #fff !important;
+    border-top: 1px solid #E2E8F0 !important;
+    box-shadow: 0 -4px 18px rgba(15, 23, 42, .07) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html body.okul-kabuk:has(.sidebar.open) .mobile-bottom-nav { display: none !important; }
+  html body.okul-kabuk .mobile-nav-item {
+    color: #64748B !important;
+    font-size: 11px;
+    font-weight: 700;
+    gap: 3px;
+    position: relative;
+  }
+  html body.okul-kabuk .mobile-nav-item .mobile-nav-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    transform: none !important;
+  }
+  html body.okul-kabuk .mobile-nav-item.active {
+    color: var(--ok-navy) !important;
+  }
+  html body.okul-kabuk .mobile-nav-item.active::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 26%;
+    right: 26%;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+    background: var(--ok-orange);
+  }
+  html body.okul-kabuk .page-content,
+  html body.okul-kabuk.okul-kokpit-aktif .page-content {
+    padding: 14px 14px calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* yatay telefon (kısa yükseklik): alt çubuk gizlenir, ☰ ile açılan menü geniş çok sütunlu ızgara olur */
+@media (max-height: 540px) and (orientation: landscape) {
+  html body.okul-kabuk .mobile-bottom-nav { display: none !important; }
+  html body.okul-kabuk .header {
+    height: 44px !important;
+    padding: 0 12px !important;
+  }
+  html body.okul-kabuk #menu-toggle,
+  html body.okul-kabuk #nav-back-btn {
+    width: 36px;
+    height: 34px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+  }
+  html body.okul-kabuk .page-title { font-size: 16.5px; }
+  html body.okul-kabuk .page-content,
+  html body.okul-kabuk.okul-kokpit-aktif .page-content {
+    padding: 10px 14px calc(18px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html body.okul-kabuk .sidebar {
+    width: min(680px, 94vw) !important;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html body.okul-kabuk .sidebar-header {
+    padding: 0 4px 8px !important;
+    margin-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, .08) !important;
+  }
+  html body.okul-kabuk .okul-kabuk-marka { font-size: 16px; }
+  html body.okul-kabuk .okul-kabuk-isaret { width: 28px; height: 28px; border-radius: 8px; }
+  html body.okul-kabuk .sidebar-nav {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px 8px;
+    align-content: start;
+    padding: 2px 0 !important;
+  }
+  html body.okul-kabuk .nav-section-title {
+    grid-column: 1 / -1;
+    margin: 4px 4px 1px !important;
+    font-size: 10px;
+  }
+  html body.okul-kabuk .nav-item {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    gap: 8px;
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid rgba(255, 255, 255, .07);
+  }
+  html body.okul-kabuk .nav-item .nav-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html body.okul-kabuk .nav-item.active {
+    background: rgba(247, 162, 27, .18);
+    border-color: rgba(247, 162, 27, .48);
+  }
+  html body.okul-kabuk .sidebar-footer {
+    margin-top: 6px;
+    padding: 8px 4px 0 !important;
+    border-top: 1px solid rgba(255, 255, 255, .08) !important;
+  }
+  html body.okul-kabuk .okul-kabuk-alt {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 10px;
+  }
+  html body.okul-kabuk .okul-kabuk-alt-kimlik {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+  html body.okul-kabuk .okul-kabuk-cikis {
+    margin-top: 0;
+    min-height: 32px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 660px) and (max-height: 540px) and (orientation: landscape) {
+  html body.okul-kabuk .sidebar-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------------- iç tablo, form ve modal uyumu (aydınlık kabuk) ---------------- */
+html body.okul-kabuk .table-container,
+html body.okul-kabuk table {
+  background: #fff;
+  color: var(--ok-text);
+  border-color: #E2E8F0;
+}
+html body.okul-kabuk th {
+  background: #F8FAFC !important;
+  color: #475569 !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+}
+html body.okul-kabuk td {
+  color: var(--ok-text);
+  border-bottom: 1px solid #F1F5F9 !important;
+}
+html body.okul-kabuk tr:hover td {
+  background: #F8FAFC !important;
+}
+html body.okul-kabuk .form-control,
+html body.okul-kabuk .form-select,
+html body.okul-kabuk input[type="text"],
+html body.okul-kabuk input[type="number"],
+html body.okul-kabuk input[type="date"],
+html body.okul-kabuk input[type="password"],
+html body.okul-kabuk input[type="search"],
+html body.okul-kabuk select,
+html body.okul-kabuk textarea {
+  background: #fff !important;
+  color: var(--ok-text) !important;
+  border: 1px solid #CBD5E1 !important;
+}
+html body.okul-kabuk .modal,
+html body.okul-kabuk .modal-content {
+  background: #fff !important;
+  color: var(--ok-text) !important;
+  border: 1px solid #E2E8F0 !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, .18) !important;
 }
 
 /* ---------------- ilk boyama (sunucu <body class="okul-kabuk"> ile gönderir) ----------------

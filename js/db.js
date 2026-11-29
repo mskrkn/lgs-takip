@@ -1273,8 +1273,9 @@ class Database {
     ];
     for (const { table, incoming } of tables) {
       const rows = Array.isArray(incoming) ? incoming : [];
+      const incomingIds = new Set(rows.map(inc => inc.id));
       const staleIds = await table
-        .filter(r => r.source === 'platform_admin' && !rows.some(inc => inc.id === r.id))
+        .filter(r => r.source === 'platform_admin' && !incomingIds.has(r.id))
         .primaryKeys();
       if (staleIds.length) await table.bulkDelete(staleIds);
       if (rows.length) {

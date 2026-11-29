@@ -9,6 +9,13 @@
   if (!K) return;
   const { esc, fmt, isaretli, yuzde, trTarih, kisaTarih, api, okulYolu, filtreQS, ST } = K;
   const $ = (s, r) => (r || document).querySelector(s);
+  function baslikSenkron(ad, alt) {
+    const mt = document.getElementById('kp-mobile-title');
+    if (mt) mt.textContent = ad;
+    if (!K.IS_STANDALONE && window.App && document.getElementById('page-title')) {
+      document.getElementById('page-title').innerHTML = `${esc(ad)} <span>${esc(alt || '')}</span>`;
+    }
+  }
   // Okul Geneli / N. sınıflar / <ekran>
   const geri = (ad) => K.kademeCrumb({ seviye: K.params().get('seviye') || (ST.veri && ST.veri.seviye) }, ad);
 
@@ -47,6 +54,7 @@
       const kaydet = async (degerler) => {
         try {
           await api(okulYolu('/ayarlar'), { method: 'PUT', body: JSON.stringify({ ayarlar: degerler }) });
+          if (K.bellekTemizle) K.bellekTemizle();
           K.toast('Ayarlar kaydedildi. Kokpit yeni eşiklerle hesaplanıyor.');
           K.EKRANLAR.ayarlar();
         } catch (e) {
@@ -61,6 +69,7 @@
       });
       const v = $('#kp-ayar-varsayilan');
       if (v) v.addEventListener('click', () => kaydet(Object.assign({}, r.varsayilan)));
+      baslikSenkron('Kokpit ayarları', '');
     } catch (e) { K.hataCiz(e); }
   };
 
@@ -115,9 +124,10 @@
 
   // ---------------------------------------------------------- Şube detayı
   K.EKRANLAR.sube = async function (sube) {
-    K.iskelet();
+    const subeYol = okulYolu(`/subeler/${encodeURIComponent(sube)}${filtreQS()}`);
+    if (!K.onbellekVar || !K.onbellekVar(subeYol)) K.iskelet();
     try {
-      const d = await api(okulYolu(`/subeler/${encodeURIComponent(sube)}${filtreQS()}`));
+      const d = await (K.apiHizli ? K.apiHizli(subeYol) : api(subeYol));
       const k = d.kartlar;
       const uyarilar = ((ST.veri && ST.veri.uyarilar) || []).filter((u) => u.hedef && u.hedef.sube === sube);
       $('#kp-view').innerHTML = `<div class="kp-container">
@@ -136,27 +146,29 @@
         <article class="kp-card"><h2>Ders başarısı ve dönem değişimi</h2><p class="kp-card-sub">Başarı = ortalama net / soru · okul oranı karşılaştırma için</p><div id="kp-sube-ders"></div></article>
         <article class="kp-card"><h2>Risk listesi${d.risk.length ? ` <span class="kp-tag">${d.risk.length}</span>` : ''}</h2>
           <p class="kp-card-sub">Önceki döneme göre en az ${fmt(d.ayarlar.riskNetDusus, 1)} net düşen ya da şubenin alt %${fmt(d.ayarlar.riskAltYuzde, 0)} diliminde kalan öğrenciler</p>
-          ${d.risk.length ? `<ul class="kp-data-list">${d.risk.map((o) => `<li class="kp-warn"><div><strong><a href="/ogretmen.html?page=students">${esc(o.ad)}</a></strong><span>${fmt(o.net)} net · ${esc(o.nedenler.join(', '))}</span></div></li>`).join('')}</ul>` : '<p class="kp-empty">Risk ölçütlerine giren öğrenci yok.</p>'}</article>
-        <article class="kp-card"><h2>Öğrenciler</h2><p class="kp-card-sub">Dönem ortalamaları · öğrenci adı, öğretmen panelindeki öğrenci listesine götürür; gelişim ekranı (Başarı Pusulası) oradan açılır</p><div id="kp-sube-ogr"></div></article>
+          ${d.risk.length ? `<ul class="kp-data-list">${d.risk.map((o) => `<li class="kp-warn"><div><strong><a href="/index.html?page=student-profile&studentId=${encodeURIComponent(o.id)}">${esc(o.ad)}</a></strong><span>${fmt(o.net)} net · ${esc(o.nedenler.join(', '))}</span></div></li>`).join('')}</ul>` : '<p class="kp-empty">Risk ölçütlerine giren öğrenci yok.</p>'}</article>
+        <article class="kp-card"><h2>Öğrenciler</h2><p class="kp-card-sub">Dönem ortalamaları · öğrenci adına tıklayınca öğrenci profili ve deneme geçmişi açılır</p><div id="kp-sube-ogr"></div></article>
       </div>`;
       K.filtreBagla();
       siraliTablo($('#kp-sube-ders'), [['ad', 'Ders'], ['oran', 'Başarı'], ['net', 'Net'], ['okulOran', 'Okul başarı'], ['degisim', 'Dönem değişimi']], d.dersler,
         (x) => `<tr class="kp-plain"><td><a href="${filtreQS({ okul: ST.okulId, sube })}#ders/${x.ders}">${esc(x.ad)}</a></td><td>${yuzde(x.oran)}</td><td>${fmt(x.net)}/${fmt(x.soru, 0)}</td><td>${yuzde(x.okulOran)}</td><td class="${(x.degisim || 0) < 0 ? 'kp-down' : 'kp-up'}">${isaretli(x.degisim)}</td></tr>`, ['oran', 1]);
       siraliTablo($('#kp-sube-ogr'), [['ad', 'Öğrenci'], ['net', 'Net'], ['puan', 'Puan'], ['yanlis', 'Yanlış'], ['deneme', 'Deneme'], ['degisim', 'Değişim']], d.ogrenciler,
-        (o) => `<tr class="kp-plain"><td><a href="/ogretmen.html?page=students">${esc(o.ad)}</a></td><td>${fmt(o.net)}</td><td>${fmt(o.puan)}</td><td>${fmt(o.yanlis, 1)}</td><td>${o.deneme}</td><td class="${(o.degisim || 0) < 0 ? 'kp-down' : 'kp-up'}">${isaretli(o.degisim)}</td></tr>`, ['net', -1]);
+        (o) => `<tr class="kp-plain"><td><a href="/index.html?page=student-profile&studentId=${encodeURIComponent(o.id)}">${esc(o.ad)}</a></td><td>${fmt(o.net)}</td><td>${fmt(o.puan)}</td><td>${fmt(o.yanlis, 1)}</td><td>${o.deneme}</td><td class="${(o.degisim || 0) < 0 ? 'kp-down' : 'kp-up'}">${isaretli(o.degisim)}</td></tr>`, ['net', -1]);
       $('#kp-view').querySelectorAll('[data-aksiyon]').forEach((b) => b.addEventListener('click', () => {
         const u = ST.veri.uyarilar.find((x) => x.anahtar === b.dataset.aksiyon);
         if (u && typeof window.KokpitAksiyon === 'function') window.KokpitAksiyon(u);
       }));
+      baslikSenkron(`${sube} şubesi`, d.okul ? d.okul.ad : '');
     } catch (e) { K.hataCiz(e); }
   };
 
   // ---------------------------------------------------------- Ders detayı
   K.EKRANLAR.ders = async function (ders) {
-    K.iskelet();
+    const sube = K.params().get('sube');
+    const dersYol = okulYolu(`/dersler/${encodeURIComponent(ders)}${filtreQS(sube ? { sube } : {})}`);
+    if (!K.onbellekVar || !K.onbellekVar(dersYol)) K.iskelet();
     try {
-      const sube = K.params().get('sube');
-      const d = await api(okulYolu(`/dersler/${encodeURIComponent(ders)}${filtreQS(sube ? { sube } : {})}`));
+      const d = await (K.apiHizli ? K.apiHizli(dersYol) : api(dersYol));
       const o = d.ozet;
       const zayif = d.kazanimlar.filter((x) => x.zayif);
       const subeSec = `<label class="kp-field">Kazanım kırılımı<select id="kp-ders-sube"><option value="">Tüm şubeler</option>${d.subeler.map((s) => `<option${s.sube === d.sube ? ' selected' : ''}>${esc(s.sube)}</option>`).join('')}</select></label>`;
@@ -195,14 +207,16 @@
           });
         }
       }));
+      baslikSenkron(d.ad, d.okul ? d.okul.ad : '');
     } catch (e) { K.hataCiz(e); }
   };
 
   // ---------------------------------------------------------- Veri Durumu
   K.EKRANLAR.veri = async function () {
-    K.iskelet();
+    const veriYol = okulYolu(`/veri-durumu${filtreQS()}`);
+    if (!K.onbellekVar || !K.onbellekVar(veriYol)) K.iskelet();
     try {
-      const d = await api(okulYolu(`/veri-durumu${filtreQS()}`));
+      const d = await (K.apiHizli ? K.apiHizli(veriYol) : api(veriYol));
       if (!ST.veri) ST.veri = { yetki: d.yetki, uyarilar: [] };
       const kaz = { tam: '<span class="kp-badge-ok">Tam</span>', eksik: '<span class="kp-badge-bad">Eksik</span>', yok: '<span class="kp-badge-bad">Yok</span>' };
       const sorunlu = d.denemeler.filter((x) => !x.sorunsuz).length;
@@ -211,7 +225,7 @@
         <article class="kp-card"><h2>${sorunlu ? `${sorunlu} denemede tamamlanması gereken veri var` : 'Tüm denemelerin verisi tam'}</h2>
           <p class="kp-card-sub">Yükleme, katılım, eksik sonuç, cevap anahtarı ve kazanım eşleşmesi · seçili dönem</p>
           <div class="kp-table-wrap"><table class="kp-table"><thead><tr><th>Deneme</th><th>Tarih</th><th>Durum</th><th>Katılan / kayıtlı</th><th>Eksik sonuç</th><th>Cevap anahtarı</th><th>Kazanım eşleşmesi</th></tr></thead>
-          <tbody>${d.denemeler.map((x) => `<tr class="kp-plain"><td style="white-space:normal;min-width:180px"><b>${esc(x.ad)}</b></td><td>${trTarih(x.tarih)}</td>
+          <tbody>${d.denemeler.map((x) => `<tr class="kp-plain"><td style="white-space:normal;min-width:180px"><b><a href="/index.html?page=exam-detail&examId=${encodeURIComponent(x.id)}">${esc(x.ad)}</a></b></td><td>${trTarih(x.tarih)}</td>
             <td>${x.durum === 'yüklenmedi' ? '<span class="kp-badge-bad">Yüklenmedi</span>' : '<span class="kp-badge-ok">Değerlendirildi</span>'}</td>
             <td>${x.katilan} / ${x.kayitli}${x.katilmayan ? ` <span class="kp-tag">${x.katilmayan} girmedi</span>` : ''}</td>
             <td>${x.eksikKarne ? `<details><summary class="kp-badge-bad">${x.eksikKarne} öğrenci</summary><small>${x.eksikOgrenciler.map(esc).join(', ')}</small></details>` : '<span class="kp-badge-ok">Yok</span>'}</td>
@@ -219,6 +233,7 @@
             <td>${kaz[x.kazanim] || esc(x.kazanim)}</td></tr>`).join('') || '<tr class="kp-plain"><td colspan="7">Bu dönemde deneme yok.</td></tr>'}</tbody></table></div>
           <p style="margin:14px 0 0"><a class="kp-btn kp-btn-primary" href="/index.html?page=import">Veri girişine git</a></p></article></div>`;
       K.filtreBagla();
+      baslikSenkron('Veri Durumu', d.okul ? d.okul.ad : '');
     } catch (e) { K.hataCiz(e); }
   };
 })();

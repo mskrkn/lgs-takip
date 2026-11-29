@@ -2,14 +2,19 @@
 // LGS Deneme Takip - Service Worker (PWA Offline Support)
 // ============================================
 
-const CACHE_NAME = 'lgs-takip-v2.1';
+const CACHE_NAME = 'lgs-takip-v2.6';
 const ASSETS_TO_CACHE = [
-  './',
-  './index.html',
   './manifest.json',
   './css/style.css',
-  './ogretmen.html',
+  './css/kokpit/kokpit.css',
+  './css/kokpit/panel-kabuk.css',
   './css/teacher/ogretmen.css',
+  './js/okulMenu.js',
+  './js/kokpit/kokpit.js',
+  './js/kokpit/ekranlar.js',
+  './js/kokpit/genel.js',
+  './js/kokpit/aksiyon.js',
+  './js/kokpit/rapor.js',
   './js/navHistory.js',
   './css/platform.css',
   './js/pwa.js',
@@ -97,7 +102,19 @@ self.addEventListener('fetch', (event) => {
   // kesilirse) bir ONCEKI okulun API yanitlari servis edilebilirdi. API
   // istekleri bu SW'nin tamamen disinda birakilir, tarayici onlari normal
   // (cache'siz) sekilde halleder.
-  if (new URL(event.request.url).pathname.startsWith('/api/')) {
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.pathname.startsWith('/api/')) {
+    return;
+  }
+
+  // HTML navigasyon istekleri (/, /index.html, /okul-kokpiti.html vb.) oturuma ve
+  // role göre sunucuda dinamik yönlendirilir veya kabuk (okul-kabuk) enjekte edilir.
+  // Bu yüzden HTML sayfaları Cache Storage'a YAZILMAZ; her zaman doğrudan sunucudan alınır.
+  const isHtmlNav = event.request.mode === 'navigate' ||
+    reqUrl.pathname === '/' ||
+    reqUrl.pathname.endsWith('.html') ||
+    (event.request.headers.get('accept') || '').includes('text/html');
+  if (isHtmlNav) {
     return;
   }
 
