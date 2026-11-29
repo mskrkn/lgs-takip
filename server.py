@@ -10392,7 +10392,7 @@ def api_student_assignment_detail(assignment_id):
             d = drive_lookup.get(q["drive_soru_referans_id"]) or {}
             display_code = d.get("display_id") or q["drive_soru_referans_id"]
             has_image = bool(q["drive_file_id"])
-            image_url = f"/api/drive-havuzu/image/{q['drive_file_id']}" if q["drive_file_id"] else None
+            image_url = soru_havuzu_merge.drive_gorsel_url(q["drive_file_id"])
             question_text = None
             question_type = d.get("soru_turu")
         else:
