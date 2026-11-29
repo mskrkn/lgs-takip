@@ -83,6 +83,20 @@ def native_question_to_dto(db, row):
     }
 
 
+def drive_gorsel_url(ref):
+    """Sheets'in N sutunundaki gorsel referansini tarayicinin acacagi adrese
+    cevirir. Soru Merkezi bu sutuna artik gorselin herkese acik bulut (R2)
+    adresini yazar ("https://gorsel.edupusula.xyz/..."); bu durumda adres
+    oldugu gibi kullanilir. Eski satirlarda Google Drive dosya kimligi
+    vardir; onlar Drive proxy'si (/api/drive-havuzu/image) uzerinden sunulur."""
+    ref = (ref or "").strip()
+    if not ref:
+        return None
+    if ref.startswith("https://"):
+        return ref
+    return f"/api/drive-havuzu/image/{ref}"
+
+
 def drive_question_to_dto(item):
     """item: soru_havuzu_drive.get_all_questions() satirlarindan biri
     (zaten dict, Sheets kolonlariyla anahtarli)."""
@@ -100,9 +114,7 @@ def drive_question_to_dto(item):
         "zorluk_derecesi": item.get("zorluk_derecesi"),
         "soru_turu": item.get("soru_turu"),
         "dogru_cevap": item.get("dogru_cevap"),
-        # Faz 4'te gercek bir proxy endpoint'e baglanacak (bkz. bolum 4) -
-        # simdilik sozlesme/URL sekli burada sabitleniyor.
-        "gorsel_url": f"/api/drive-havuzu/image/{drive_file_id}" if drive_file_id else None,
+        "gorsel_url": drive_gorsel_url(drive_file_id),
         "drive_file_id": drive_file_id,
     }
 
