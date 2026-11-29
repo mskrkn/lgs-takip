@@ -129,7 +129,7 @@ OMR_QUESTION_COUNT_MAX = getattr(omr_form, "QUESTION_COUNT_MAX", 100)
 import omr_pipeline
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "yetki_veritabani.db")
+DB_PATH = os.environ.get("EDUPUSULA_DB_PATH") or os.path.join(BASE_DIR, "yetki_veritabani.db")
 SECRET_PATH = os.path.join(BASE_DIR, ".flask_secret_key")
 UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
 QUESTION_IMAGES_DIR = os.path.join(UPLOADS_DIR, "questions")
@@ -2637,6 +2637,17 @@ def init_db():
             created_at TEXT NOT NULL,
             read_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS teacher_student_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            organization_id INTEGER,
+            student_id INTEGER NOT NULL,
+            teacher_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            category TEXT NOT NULL DEFAULT 'genel',
+            note TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_teacher_student_notes_sid ON teacher_student_notes(student_id);
         """
     )
     _fix_parent_students_fk(conn)
@@ -3196,7 +3207,7 @@ def root():
         # girince kokpit acilir. Veri Giris Admini ve platform hesaplari eskisi
         # gibi yonetim paneline duser; panel her zaman /index.html'de.
         if kokpit.varsayilan_acilis(get_db()):
-            return redirect("/okul-kokpiti.html")
+            return kokpit.okul_kabugu_index(get_db()) or _safe_send("index.html")
         return _safe_send("index.html")
     if role == "teacher":
         # Yetki devredilmis (delege) bir ogretmense hesap ekleme/listeleme
@@ -6008,17 +6019,15 @@ def api_platform_add_result():
 @login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
 def api_platform_admin_data():
     """Bu okula platform admin'in (Aktif Okul üzerinden) DOĞRUDAN eklediği
-    source='platform_admin' öğrenci/deneme/sonuçları döner - okulun kendi
-    tarayıcısı (js/app.js init()) bunu çekip yerel Dexie'ye (salt-okunur
-    olarak) işler ki bu kayıtlar okulun kendi Anasayfa/Öğrenciler/Denemeler/
-    Raporlar ekranlarında da görünsün. exams/results.data_json zaten yerel
-    Dexie obje şekliyle bire bir aynı (bkz. api_platform_add_exam/
-    api_platform_add_result) - sadece json.loads yeterli; students düz
-    sütunlardan camelCase'e çevrilir."""
+    source='platform_admin' öğrenci/deneme/sonuçları döner."""
     db = get_db()
     org_id = _effective_org_id(db)
     if org_id is None:
         return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+
+    surum = kokpit.veri_surumu(db, org_id)
+    if request.args.get("surum") == str(surum):
+        return jsonify({"organizationId": org_id, "degismedi": True, "surum": surum})
 
     student_rows = db.execute(
         "SELECT id, school_number, first_name, last_name, class_name FROM students "
@@ -6044,7 +6053,7 @@ def api_platform_admin_data():
     removed = [r[0] - offset for r in db.execute(
         "SELECT student_id FROM student_tombstones WHERE organization_id=?", (org_id,)).fetchall()]
     return jsonify({"students": students, "exams": exams, "results": results,
-                    "removedStudentIds": removed})
+                    "removedStudentIds": removed, "surum": surum})
 
 
 # ============================================================
@@ -8807,7 +8816,15 @@ def _build_teacher_insights(db, student_ids):
             })
 
     # ---- 3) Sınıf net trendi (son 10 deneme) + en başarılı öğrenci ----
-    exam_order = db.execute("SELECT id, name, date FROM exams ORDER BY date ASC").fetchall()
+    st_org_row = db.execute("SELECT organization_id FROM students WHERE id = ?", (student_ids[0],)).fetchone()
+    st_org_id = st_org_row["organization_id"] if st_org_row else None
+    if st_org_id is not None:
+        exam_order = db.execute(
+            "SELECT id, name, date FROM exams WHERE organization_id = ? ORDER BY date ASC",
+            (st_org_id,),
+        ).fetchall()
+    else:
+        exam_order = db.execute("SELECT id, name, date FROM exams ORDER BY date ASC").fetchall()
     trend_exams = []
     for e in exam_order:
         nets = [r["totalNet"] for results in general_by_student.values() for r in results if r["examId"] == e["id"]]
@@ -8903,12 +8920,39 @@ def _build_teacher_insights(db, student_ids):
 
 
 @app.route("/api/teacher/insights")
-@login_required(role="teacher", permission="students.view")
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
 def api_teacher_insights():
     db = get_db()
-    insights = _build_teacher_insights(db, get_viewable_student_ids(db))
+    org_id = _effective_org_id(db)
+    allowed_ids = get_viewable_student_ids(db)
+    class_filter = (request.args.get("class_name") or "").strip()
+    if allowed_ids is None:
+        if class_filter and class_filter != "__all__":
+            rows = db.execute(
+                "SELECT id FROM students WHERE organization_id = ? AND class_name = ?",
+                (org_id, class_filter),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT id FROM students WHERE organization_id = ?",
+                (org_id,),
+            ).fetchall()
+        target_ids = [r["id"] for r in rows]
+    elif not allowed_ids:
+        target_ids = []
+    else:
+        if class_filter and class_filter != "__all__":
+            ph = ",".join("?" * len(allowed_ids))
+            rows = db.execute(
+                f"SELECT id FROM students WHERE id IN ({ph}) AND class_name = ?",
+                (*allowed_ids, class_filter),
+            ).fetchall()
+            target_ids = [r["id"] for r in rows]
+        else:
+            target_ids = list(allowed_ids)
+    insights = _build_teacher_insights(db, target_ids)
     if not insights:
-        return jsonify({"error": "Sınıfınıza kayıtlı öğrenci bulunamadı."}), 404
+        return jsonify({"error": "Seçili kapsamda kayıtlı öğrenci bulunamadı."}), 404
     return jsonify(insights)
 
 
@@ -9330,6 +9374,26 @@ def api_teacher_class_summary():
         exam, prev = _pick_exam(g_exams, exam_id if only_grade else None)
         block = _grade_block(g, exam, prev, results_by_exam, students, visible, own, focus_key=my_subject)
         block["exams"] = [_exam_meta(e, ("id", "name", "date")) for e in g_exams]
+        # Sube kartlarinda son 6 denemenin mini trend grafigi (sparkline) icin
+        chrono_exams = list(reversed(g_exams[:6]))
+        if len(chrono_exams) >= 2:
+            cls_students = {}
+            for s in students:
+                if _grade_of_class(s["class_name"]) == g:
+                    cls_students.setdefault(s["class_name"], []).append(s["id"])
+            for c_card in block["classes"]:
+                sids = cls_students.get(c_card["className"], [])
+                pts = []
+                for ce in chrono_exams:
+                    rmap = results_by_exam.get(ce["id"], {})
+                    maps = [rmap[sid] for sid in sids if sid in rmap]
+                    if not maps:
+                        continue
+                    c_avg, c_subj = _agg(maps)
+                    val = c_subj.get(my_subject) if (my_subject and c_subj.get(my_subject) is not None) else c_avg
+                    if val is not None:
+                        pts.append({"exam": ce["name"], "net": val})
+                c_card["sparkline"] = pts
         grades.append(block)
     return jsonify({
         "mySubject": my_subject,
@@ -9640,13 +9704,60 @@ def api_teacher_exam_detail(exam_id):
     })
 
 
+def _ensure_teacher_notes_table(db):
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS teacher_student_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            organization_id INTEGER,
+            student_id INTEGER NOT NULL,
+            teacher_user_id INTEGER NOT NULL,
+            category TEXT NOT NULL DEFAULT 'genel',
+            note TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"""
+    )
+
+
+def _student_teacher_notes(db, student_id, st_row):
+    _ensure_teacher_notes_table(db)
+    uid = session.get("user_id")
+    role = session.get("role")
+    cls_name = st_row["class_name"] if st_row else None
+    can_see_all = role in ("admin", "super_admin") or (
+        role == "teacher" and session.get("homeroom_class_name") and session.get("homeroom_class_name") == cls_name
+    )
+    if can_see_all:
+        rows = db.execute(
+            "SELECT n.id, n.category, n.note, n.created_at, n.teacher_user_id, u.display_name, u.subject "
+            "FROM teacher_student_notes n LEFT JOIN users u ON u.id = n.teacher_user_id "
+            "WHERE n.student_id = ? ORDER BY n.id DESC LIMIT 50",
+            (student_id,),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT n.id, n.category, n.note, n.created_at, n.teacher_user_id, u.display_name, u.subject "
+            "FROM teacher_student_notes n LEFT JOIN users u ON u.id = n.teacher_user_id "
+            "WHERE n.student_id = ? AND n.teacher_user_id = ? ORDER BY n.id DESC LIMIT 50",
+            (student_id, uid),
+        ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "category": r["category"] or "genel",
+            "note": r["note"],
+            "createdAt": r["created_at"],
+            "teacherName": r["display_name"] or "Öğretmen",
+            "teacherSubject": r["subject"] or "",
+            "canDelete": role in ("admin", "super_admin") or r["teacher_user_id"] == uid,
+        }
+        for r in rows
+    ]
+
+
 @app.route("/api/teacher/student/<int:student_id>")
 @login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
 def api_teacher_student_detail(student_id):
-    """Öğretmenin kendi sınıfındaki tek bir öğrencinin ayrıntılı raporu (deneme
-    geçmişi, net trendi, konu analizi, Başarı Pusulası) - veli tarafındaki
-    _build_student_report ile aynı veri şekli, yalnızca kendi sınıfıyla
-    sınırlı erişim (bkz. can_view_student -> get_allowed_student_ids)."""
+    """Öğretmenin kendi sınıfındaki tek bir öğrencinin ayrıntılı raporu."""
     db = get_db()
     if not can_view_student_readonly(db, student_id):
         return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
@@ -9654,18 +9765,143 @@ def api_teacher_student_detail(student_id):
     report = _build_student_report(db, student_id, exam_id=exam_id)
     if not report:
         return jsonify({"error": "Öğrenci kaydı bulunamadı."}), 404
-    # Öğrenci detayındaki "🎯 Kazanım Denemeleri" sekmesi (veli/öğrenci
-    # portalıyla aynı veri) - bkz. Genel/Kazanım birleştirme planı.
     report["masteryTrend"] = _build_mastery_trend(db, student_id)
-    # "Tüm Deneme Geçmişi" tablosu: HER Genel Deneme için sınıf + okul (kademe)
-    # sırası (öğretmen tam sırayı görür; öğrenci panelindeki "alt yarıda numara
-    # yok" kuralı yalnızca öğrencinin kendi ekranı için).
     st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
     report["examRanks"] = {
         str(r["examId"]): _exam_ranks(db, r["examId"], st, r["totalNet"])
         for r in report.get("generalResults") or []
     } if st else {}
+    report["mySubject"] = _session_teacher_subject_key(db)
+    report["teacherNotes"] = _student_teacher_notes(db, student_id, st)
     return jsonify(report)
+
+
+@app.route("/api/teacher/student/<int:student_id>/notes", methods=["GET", "POST"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
+def api_teacher_student_notes(student_id):
+    db = get_db()
+    if not can_view_student_readonly(db, student_id):
+        return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
+    st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
+    if not st:
+        return jsonify({"error": "Öğrenci bulunamadı."}), 404
+    if request.method == "GET":
+        return jsonify({"notes": _student_teacher_notes(db, student_id, st)})
+    data = request.get_json(silent=True) or {}
+    note = (data.get("note") or "").strip()[:1000]
+    category = (data.get("category") or "genel").strip()[:40]
+    if not note:
+        return jsonify({"error": "Not metni boş olamaz."}), 400
+    _ensure_teacher_notes_table(db)
+    db.execute(
+        "INSERT INTO teacher_student_notes (organization_id, student_id, teacher_user_id, category, note, created_at) "
+        "VALUES (?,?,?,?,?,?)",
+        (st["organization_id"], student_id, session["user_id"], category, note, datetime.now().isoformat(timespec="seconds")),
+    )
+    db.commit()
+    return jsonify({"ok": True, "notes": _student_teacher_notes(db, student_id, st)})
+
+
+@app.route("/api/teacher/student/<int:student_id>/notes/<int:note_id>", methods=["DELETE"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
+def api_teacher_delete_student_note(student_id, note_id):
+    db = get_db()
+    if not can_view_student_readonly(db, student_id):
+        return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
+    st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
+    _ensure_teacher_notes_table(db)
+    row = db.execute("SELECT teacher_user_id FROM teacher_student_notes WHERE id = ? AND student_id = ?", (note_id, student_id)).fetchone()
+    if not row:
+        return jsonify({"error": "Not bulunamadı."}), 404
+    if session.get("role") not in ("admin", "super_admin") and row["teacher_user_id"] != session.get("user_id"):
+        return jsonify({"error": "Yalnızca kendi eklediğiniz notu silebilirsiniz."}), 403
+    db.execute("DELETE FROM teacher_student_notes WHERE id = ?", (note_id,))
+    db.commit()
+    return jsonify({"ok": True, "notes": _student_teacher_notes(db, student_id, st)})
+
+
+@app.route("/api/teacher/homeroom/overview")
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
+def api_teacher_homeroom_overview():
+    """Sınıf rehber öğretmeninin (veya yöneticinin) tek bir sınıf için bütünsel
+    katılım, net, ödev tamamlama ve veli bağlantı özeti."""
+    db = get_db()
+    org_id, own, school_wide = _summary_scope(db)
+    req_cls = (request.args.get("class_name") or "").strip()
+    homeroom = session.get("homeroom_class_name") if session.get("role") == "teacher" else None
+    cls_name = req_cls or homeroom or (own[0] if own else None)
+    if not cls_name or not _can_view_class(own, school_wide, cls_name):
+        return jsonify({"error": "Rehber sınıf bulunamadı veya erişim yetkiniz yok."}), 403
+    students = db.execute(
+        "SELECT id, school_number, first_name, last_name, class_name FROM students "
+        "WHERE organization_id = ? AND class_name = ? ORDER BY last_name, first_name",
+        (org_id, cls_name),
+    ).fetchall()
+    grade = _grade_of_class(cls_name)
+    exams, results_by_exam, _, _ = _load_general_exam_data(db, org_id)
+    g_exams = _exams_for_grade(exams, grade) if grade else []
+    parent_linked = {
+        r[0] for r in db.execute(
+            "SELECT DISTINCT ps.student_id FROM parent_students ps "
+            "JOIN students s ON s.id = ps.student_id "
+            "JOIN users u ON u.id = ps.parent_user_id "
+            "WHERE s.organization_id = ? AND s.class_name = ? AND COALESCE(u.active, 1) = 1",
+            (org_id, cls_name),
+        ).fetchall()
+    }
+    active_assignments = [
+        r["id"] for r in db.execute(
+            "SELECT id FROM assignments WHERE organization_id = ? AND class_name = ? AND status = 'active'",
+            (org_id, cls_name),
+        ).fetchall()
+    ]
+    sub_counts = {}
+    if active_assignments:
+        ph = ",".join("?" * len(active_assignments))
+        for r in db.execute(
+            f"SELECT student_id, COUNT(DISTINCT assignment_id) cnt FROM assignment_submissions "
+            f"WHERE assignment_id IN ({ph}) GROUP BY student_id",
+            tuple(active_assignments),
+        ).fetchall():
+            sub_counts[r["student_id"]] = r["cnt"]
+    _ensure_teacher_notes_table(db)
+    note_counts = {
+        r["student_id"]: r["cnt"]
+        for r in db.execute(
+            "SELECT student_id, COUNT(*) cnt FROM teacher_student_notes WHERE organization_id = ? GROUP BY student_id",
+            (org_id,),
+        ).fetchall()
+    }
+    out_students = []
+    for s in students:
+        sid = s["id"]
+        entered_nets = []
+        for ge in reversed(g_exams):
+            rmap = results_by_exam.get(ge["id"], {})
+            if sid in rmap:
+                entered_nets.append(calc_total_net(rmap[sid]))
+        out_students.append({
+            "id": sid,
+            "schoolNumber": s["school_number"] or "",
+            "name": f"{s['first_name'] or ''} {s['last_name'] or ''}".strip(),
+            "enteredExams": len(entered_nets),
+            "totalExams": len(g_exams),
+            "missedExams": max(0, len(g_exams) - len(entered_nets)),
+            "latestNet": entered_nets[-1] if entered_nets else None,
+            "avgNet": round(sum(entered_nets) / len(entered_nets), 2) if entered_nets else None,
+            "assignmentsSubmitted": sub_counts.get(sid, 0),
+            "assignmentsTotal": len(active_assignments),
+            "hasParent": sid in parent_linked,
+            "notesCount": note_counts.get(sid, 0),
+        })
+    return jsonify({
+        "className": cls_name,
+        "isHomeroom": bool(homeroom and homeroom == cls_name),
+        "totalExams": len(g_exams),
+        "totalAssignments": len(active_assignments),
+        "parentLinkedCount": sum(1 for x in out_students if x["hasParent"]),
+        "students": out_students,
+    })
 
 
 @app.route("/api/teacher/student/<int:student_id>/skills")
@@ -9692,27 +9928,79 @@ def api_teacher_student_skills(student_id):
 @app.route("/api/teacher/message", methods=["POST"])
 @login_required()
 def api_teacher_send_message():
-    """Öğretmenin kendi sınıfından (ya da admin'in herhangi bir öğrenciye)
-    kısa bir mesaj/tebrik göndermesi - öğrenci bunu kendi panelinde görür
-    (bkz. api_student_overview)."""
-    if session.get("role") not in ("teacher", "admin"):
+    """Öğretmenin tek öğrenciye, seçili şubeye veya hedef öğrenci grubuna mesaj
+    göndermesi; isteğe bağlı olarak bağlı veli hesaplarına da bildirim düşürür."""
+    if session.get("role") not in ("teacher", "admin", "super_admin"):
         return jsonify({"error": "Bu işlem için yetkiniz yok."}), 403
     db = get_db()
     data = request.get_json(silent=True) or {}
-    student_id = data.get("studentId")
     message = (data.get("message") or "").strip()[:500]
+    if not message:
+        return jsonify({"error": "Mesaj metni gerekli."}), 400
 
-    if not student_id or not message:
-        return jsonify({"error": "Öğrenci ve mesaj metni gerekli."}), 400
-    if not can_view_student(db, student_id):
-        return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
+    raw_ids = []
+    if data.get("studentId"):
+        raw_ids = [int(data["studentId"])]
+    elif isinstance(data.get("studentIds"), list) and data["studentIds"]:
+        raw_ids = [int(x) for x in data["studentIds"] if str(x).isdigit()]
+    elif data.get("className"):
+        org_id = _effective_org_id(db)
+        cls_rows = db.execute(
+            "SELECT id FROM students WHERE organization_id = ? AND class_name = ?",
+            (org_id, str(data["className"]).strip()),
+        ).fetchall()
+        raw_ids = [r["id"] for r in cls_rows]
 
-    db.execute(
+    target_ids = []
+    seen = set()
+    for sid in raw_ids:
+        if sid not in seen and can_view_student(db, sid):
+            seen.add(sid)
+            target_ids.append(sid)
+
+    if not target_ids:
+        return jsonify({"error": "Mesaj gönderilecek yetkili öğrenci bulunamadı."}), 400
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    uid = session["user_id"]
+    db.executemany(
         "INSERT INTO teacher_messages (student_id, teacher_user_id, message, created_at) VALUES (?,?,?,?)",
-        (student_id, session["user_id"], message, datetime.now().isoformat()),
+        [(sid, uid, message, now_iso) for sid in target_ids],
     )
+
+    parent_count = 0
+    if data.get("notifyParents"):
+        u_row = db.execute("SELECT display_name FROM users WHERE id = ?", (uid,)).fetchone()
+        t_name = (u_row["display_name"] if u_row else None) or "Öğretmen"
+        notif_cols = {r[1] for r in db.execute("PRAGMA table_info(notifications)").fetchall()}
+        has_link = "link" in notif_cols
+        ph = ",".join("?" * len(target_ids))
+        p_rows = db.execute(
+            f"SELECT DISTINCT ps.parent_user_id, s.first_name, s.last_name "
+            f"FROM parent_students ps JOIN students s ON s.id = ps.student_id "
+            f"JOIN users u ON u.id = ps.parent_user_id "
+            f"WHERE ps.student_id IN ({ph}) AND COALESCE(u.active, 1) = 1",
+            tuple(target_ids),
+        ).fetchall()
+        by_parent = {}
+        for pr in p_rows:
+            by_parent.setdefault(pr["parent_user_id"], []).append(f"{pr['first_name'] or ''} {pr['last_name'] or ''}".strip())
+        for pid, s_names in by_parent.items():
+            title = f"{t_name} öğretmeninden mesaj ({', '.join(s_names)})"
+            if has_link:
+                db.execute(
+                    "INSERT INTO notifications (user_id, type, title, message, is_read, created_at, link) VALUES (?,?,?,?,0,?,?)",
+                    (pid, "veli_bildirim", title, message, now_iso, "/veli.html"),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO notifications (user_id, type, title, message, is_read, created_at) VALUES (?,?,?,?,0,?)",
+                    (pid, "veli_bildirim", title, message, now_iso),
+                )
+            parent_count += 1
+
     db.commit()
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "sentCount": len(target_ids), "parentCount": parent_count})
 
 
 # ============================================================

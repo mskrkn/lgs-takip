@@ -65,6 +65,25 @@ async function renderOmrDefinePage() {
     formRoot.innerHTML = _omrBuildFormHtml();
     _omrWireForm();
     _omrRenderExamList(examsResp.exams || []);
+    if (window._omrPendingPreset) {
+      const p = window._omrPendingPreset;
+      window._omrPendingPreset = null;
+      if (typeof switchOmrTab === 'function') switchOmrTab('create');
+      const subjSel = document.getElementById('omr-f-subject');
+      const gradeSel = document.getElementById('omr-f-grade');
+      const titleInp = document.getElementById('omr-f-title');
+      if (subjSel && p.subjectId) subjSel.value = String(p.subjectId);
+      if (gradeSel && p.gradeLevel) gradeSel.value = String(p.gradeLevel);
+      if (titleInp && p.title) titleInp.value = p.title;
+      await _omrLoadCurriculumTopics();
+      if (p.topicName) {
+        const idx = _omrCurriculumTopics.findIndex(t => t.konu_adi === p.topicName);
+        const tSel = document.getElementById('omr-f-topic');
+        if (idx >= 0 && tSel) { tSel.value = String(idx); _omrPopulateKazanimSelect(); }
+      }
+    } else if (typeof switchOmrTab === 'function') {
+      switchOmrTab((examsResp.exams && examsResp.exams.length) ? 'list' : 'create');
+    }
   } catch (err) {
     formRoot.innerHTML = `<p style="color:#f43f5e">Yüklenemedi: ${_omrEsc(err.message)}</p>`;
   }
@@ -293,6 +312,7 @@ async function _omrSaveExam() {
     document.getElementById('omr-f-title').value = '';
     const examsResp = await fetch('/api/teacher/omr/exams').then(r => r.json());
     _omrRenderExamList(examsResp.exams || []);
+    if (typeof switchOmrTab === 'function') switchOmrTab('list');
   } catch (err) {
     statusEl.textContent = '❌ ' + err.message;
   }
@@ -1117,6 +1137,7 @@ async function _omrSaveEditExam(examDefId) {
     if (typeof window.EduToast === 'function') window.EduToast(msg, null, null, 6000);
     const examsResp = await fetch('/api/teacher/omr/exams').then(r => r.json());
     _omrRenderExamList(examsResp.exams || []);
+    if (typeof switchOmrTab === 'function') switchOmrTab('list');
   } catch (err) {
     statusEl.textContent = '❌ ' + err.message;
   }
@@ -1143,6 +1164,7 @@ async function _omrDeleteExam(examDefId, examTitle) {
     if (typeof window.EduToast === 'function') window.EduToast(msg, null, null, 6000);
     const examsResp = await fetch('/api/teacher/omr/exams').then(r => r.json());
     _omrRenderExamList(examsResp.exams || []);
+    if (typeof switchOmrTab === 'function') switchOmrTab('list');
   } catch (err) {
     alert('❌ ' + err.message);
   }

@@ -350,8 +350,7 @@ def _ayarlar(db, org_id):
     return K.ayarlari_birlestir(kayitli), kayitli
 
 
-def _okul_verisi(db, org_id, seviye=None):
-    """Secili seviyenin denemeleri + ozet satirlari + katilim demetleri."""
+def _okul_ortak_yukle(db, org_id):
     ozet_guncelle(db, org_id)
     ogrenciler = db.execute(
         "SELECT id, first_name, last_name, school_number, class_name FROM students WHERE organization_id = ?",
@@ -364,12 +363,24 @@ def _okul_verisi(db, org_id, seviye=None):
     tum_denemeler = [dict(r) for r in db.execute(
         "SELECT * FROM kokpit_deneme WHERE organization_id = ? AND genel = 1 ORDER BY tarih, exam_id",
         (org_id,)).fetchall()]
-    # seviye -> o seviyeden katilimcisi olan denemeler
     katilim_sev = {}
     for r in db.execute("SELECT exam_id, grade, SUM(n) n FROM kokpit_ozet WHERE organization_id = ? AND subject = '*' "
                         "GROUP BY exam_id, grade", (org_id,)).fetchall():
         katilim_sev.setdefault(r["grade"], {})[r["exam_id"]] = r["n"]
     seviyeler = sorted({g for g in katilim_sev if g} | {d["grade"] for d in tum_denemeler if d["grade"]}, key=int)
+    return {"ogrenciler": ogrenciler, "seviye_say": seviye_say, "tum_denemeler": tum_denemeler,
+            "katilim_sev": katilim_sev, "seviyeler": seviyeler}
+
+
+def _okul_verisi(db, org_id, seviye=None, ortak=None):
+    """Secili seviyenin denemeleri + ozet satirlari + katilim demetleri."""
+    if ortak is None:
+        ortak = _okul_ortak_yukle(db, org_id)
+    ogrenciler = ortak["ogrenciler"]
+    seviye_say = ortak["seviye_say"]
+    tum_denemeler = ortak["tum_denemeler"]
+    katilim_sev = ortak["katilim_sev"]
+    seviyeler = ortak["seviyeler"]
     if not seviye or seviye not in seviyeler:
         # varsayilan: en son deneme yapilan seviye
         son = None
@@ -382,9 +393,10 @@ def _okul_verisi(db, org_id, seviye=None):
     denemeler = []
     for d in tum_denemeler:
         if d["grade"] == seviye or (d["grade"] is None and (ks.get(d["exam_id"]) or d["katilan"] == 0)):
-            d["katilanSeviye"] = ks.get(d["exam_id"], 0)
-            d["sorular"] = json.loads(d["soru_json"] or "{}")
-            denemeler.append(d)
+            dc = dict(d)
+            dc["katilanSeviye"] = ks.get(d["exam_id"], 0)
+            dc["sorular"] = json.loads(d["soru_json"] or "{}")
+            denemeler.append(dc)
     ozet = [dict(r) for r in db.execute(
         "SELECT * FROM kokpit_ozet WHERE organization_id = ? AND grade IS ?", (org_id, seviye)).fetchall()]
     katilim = [(r["exam_id"], r["student_id"], r["class_name"]) for r in db.execute(
@@ -392,7 +404,7 @@ def _okul_verisi(db, org_id, seviye=None):
         (org_id, seviye)).fetchall()]
     kayitli = [s for s in ogrenciler if _grade(s["class_name"]) == seviye]
     return {"seviye": seviye, "seviyeler": seviyeler, "denemeler": denemeler, "ozet": ozet,
-            "katilim": katilim, "kayitli": kayitli, "seviyeSayilari": seviye_say}
+            "katilim": katilim, "kayitli": kayitli, "seviyeSayilari": seviye_say, "ortak": ortak}
 
 
 def _donem(veri):
@@ -474,17 +486,18 @@ def _okul_adi(db, org_id):
     return r["name"] if r else ""
 
 
-def acilis_verisi(db, org_id, kapsam, seviye=None, args=None):
+def acilis_verisi(db, org_id, kapsam, seviye=None, args=None, ortak=None, ayar=None, okul_ad=None):
     t0 = time.perf_counter()
-    veri = _okul_verisi(db, org_id, seviye)
+    veri = _okul_verisi(db, org_id, seviye, ortak=ortak)
     donem = _donem(veri) if args is None else K.donem_coz(
         args.get("donem"), [d["tarih"] for d in veri["denemeler"] if d["katilanSeviye"]],
         bas=args.get("bas"), bit=args.get("bit"))
-    ayar, _ = _ayarlar(db, org_id)
+    if ayar is None:
+        ayar, _ = _ayarlar(db, org_id)
     yuklu_cur = [d for d in veri["denemeler"] if d["katilanSeviye"] and K.aralikta(d["tarih"], donem["secili"])]
     son = yuklu_cur[-1] if yuklu_cur else None
     out = {
-        "okul": {"id": org_id, "ad": _okul_adi(db, org_id)},
+        "okul": {"id": org_id, "ad": _okul_adi(db, org_id) if okul_ad is None else okul_ad},
         "kapsam": kapsam,
         "yetki": {"analiz": kapsam != "veri", "aksiyon": kapsam in ("platform", "okul")},
         "seviye": veri["seviye"], "seviyeler": veri["seviyeler"], "kayitli": len(veri["kayitli"]),
@@ -595,11 +608,9 @@ def veri_surumu(db, org_id):
 
 
 def okul_kabugu_index(db):
-    """Okul Admini icin index.html'i ILK BOYAMADAN once kabuklu dondurur:
-    <html class="okul-kabuk-html" data-theme="light"> + <body class="okul-kabuk">.
-    Boylece panelin turkuaz ambiyans zemini, eski menu ve "Anasayfa" basligi
-    hic gorunmez (eskiden sinif /api/me cevabindan sonra JS ile ekleniyordu).
-    Uygun degilse None (cagiran normal statik dosyayi verir)."""
+    """Okul Admini icin index.html'i ILK BOYAMADAN once kabuklu ve onyukleme
+    verisiyle (window.__OKUL_BOOT__) dondurur: ekstra /api/me, /api/kokpit/okullar
+    ve /genel beklemeden aninda acilir."""
     if not varsayilan_acilis(db):
         return None
     yol = os.path.join(S.BASE_DIR, "index.html")
@@ -610,12 +621,44 @@ def okul_kabugu_index(db):
         return None
     html = html.replace('<html lang="tr">', '<html lang="tr" class="okul-kabuk-html" data-theme="light">', 1)
     html = html.replace("<body>", '<body class="okul-kabuk">', 1)
-    # Yukleniyor: Okul Geneli'ndeki gibi iskelet kartlar (donen gosterge yerine)
     iskelet = ('<section class="page-section active" id="page-dashboard">'
                '<div class="okul-iskelet" aria-busy="true"><div></div><div></div><div></div><div></div>'
                '<span class="kp-sr">Yükleniyor…</span></div></section>')
     html = re.sub(r'<section class="page-section active" id="page-dashboard">.*?</section>',
                   lambda _m: iskelet, html, count=1, flags=re.S)
+    try:
+        uid = session["user_id"]
+        u_row = db.execute("SELECT username, display_name, organization_id FROM users WHERE id = ?", (uid,)).fetchone()
+        org_id = u_row["organization_id"] if u_row else None
+        org_cols = {r[1] for r in db.execute("PRAGMA table_info(organizations)").fetchall()}
+        user_limit = None
+        if org_id and "user_limit" in org_cols:
+            ul = db.execute("SELECT user_limit FROM organizations WHERE id = ?", (org_id,)).fetchone()
+            user_limit = ul["user_limit"] if ul else None
+        okul_ad = _okul_adi(db, org_id) if org_id else ""
+        boot = {
+            "okulId": org_id,
+            "okulAd": okul_ad,
+            "surum": veri_surumu(db, org_id) if org_id else 0,
+            "me": {
+                "authenticated": True,
+                "role": "admin",
+                "username": u_row["username"] if u_row else "",
+                "displayName": u_row["display_name"] if u_row else "",
+                "organizationId": org_id,
+                "userLimit": user_limit,
+                "canManageSchools": False,
+                "canManageAdmins": False,
+                "dataEntryOnly": False,
+                "isDelegateAdmin": False,
+            },
+        }
+        if org_id and not request.args.get("page"):
+            boot["genel"] = okul_geneli(db, org_id, "okul")
+        boot_str = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/").replace("\t", " ")
+        html = html.replace("</body>", f'<script id="okul-boot-json" type="application/json">{boot_str}</script></body>', 1)
+    except Exception:
+        pass
     resp = Response(html, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -1232,16 +1275,25 @@ def api_bildirim_okundu(bid):
     return jsonify({"ok": True})
 
 
+@bp.route("/api/bildirimler/tumunu-oku", methods=["POST"])
+def api_bildirimler_tumunu_oku():
+    if "user_id" not in session:
+        return jsonify({"error": "Giriş yapmanız gerekiyor."}), 401
+    db = S.get_db()
+    db.execute("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0", (session["user_id"],))
+    db.commit()
+    return jsonify({"ok": True})
+
+
 def _taslak_json(db, r, detay=False):
+    subj = db.execute("SELECT id FROM subjects WHERE code = ?", (r["subject"],)).fetchone()
     out = {"id": r["id"], "sube": r["class_name"], "ders": r["subject"], "dersAd": K.baglam(_grade(r["class_name"]))["ad"].get(r["subject"], r["subject"]),
            "baslik": r["title"], "aciklama": r["description"], "mod": r["mode"], "durum": r["status"],
            "soruSayisi": r["question_count"], "kazanimlar": json.loads(r["kazanimlar_json"] or "[]"),
-           "odevId": r["assignment_id"], "tarih": r["created_at"]}
+           "odevId": r["assignment_id"], "tarih": r["created_at"], "subjectId": subj["id"] if subj else None}
     if detay:
         ids = json.loads(r["question_ids_json"] or "[]")
         out["sorular"] = _sorular(db, ids)
-        subj = db.execute("SELECT id FROM subjects WHERE code = ?", (r["subject"],)).fetchone()
-        out["subjectId"] = subj["id"] if subj else None
     return out
 
 
@@ -1483,14 +1535,92 @@ def veri_kalitesi(db, org_id):
     return {"ogrenci": len(ogr), "subesiz": subesiz, "velisiz": sum(1 for s in ogr if s["id"] not in velili)}
 
 
+def kullanim_ozeti(db, org_id):
+    """Okuldaki aktif ogretmen, veli ve ogrenci hesaplari ile son giris ozeti."""
+    cols = {r[1] for r in db.execute("PRAGMA table_info(users)").fetchall()}
+    has_login = "last_login" in cols
+    has_sid = "student_id" in cols
+    sec = "id, role, COALESCE(active, 1) AS active"
+    sec += ", last_login" if has_login else ", NULL AS last_login"
+    sec += ", student_id" if has_sid else ", NULL AS student_id"
+    rows = db.execute(f"SELECT {sec} FROM users WHERE organization_id = ?", (org_id,)).fetchall()
+    yedi_gun = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
+    say = {
+        "ogretmen": {"aktif": 0, "girisYapan": 0, "son7Gun": 0},
+        "ogrenci": {"aktif": 0, "girisYapan": 0, "son7Gun": 0},
+        "veli": {"aktif": 0, "girisYapan": 0, "son7Gun": 0},
+    }
+    rol_esle = {"teacher": "ogretmen", "student": "ogrenci", "parent": "veli"}
+    aktif_ogr_hesap = set()
+    for r in rows:
+        if not r["active"]:
+            continue
+        anahtar = rol_esle.get(r["role"])
+        if not anahtar:
+            continue
+        say[anahtar]["aktif"] += 1
+        ll = str(r["last_login"] or "").strip()
+        if ll:
+            say[anahtar]["girisYapan"] += 1
+            if ll[:10] >= yedi_gun[:10]:
+                say[anahtar]["son7Gun"] += 1
+        if r["role"] == "student" and r["student_id"]:
+            aktif_ogr_hesap.add(r["student_id"])
+    kayitli_ogr = [r["id"] for r in db.execute("SELECT id FROM students WHERE organization_id = ?", (org_id,)).fetchall()]
+    velili = {r[0] for r in db.execute(
+        "SELECT DISTINCT ps.student_id FROM parent_students ps JOIN students s ON s.id = ps.student_id "
+        "JOIN users u ON u.id = ps.parent_user_id WHERE s.organization_id = ? AND COALESCE(u.active, 1) = 1",
+        (org_id,)).fetchall()}
+    toplam_ogr = len(kayitli_ogr)
+    hesapli_ogr = sum(1 for sid in kayitli_ogr if sid in aktif_ogr_hesap) if has_sid else say["ogrenci"]["aktif"]
+    velili_ogr = sum(1 for sid in kayitli_ogr if sid in velili)
+    return {
+        "roller": say,
+        "kayitliOgrenci": toplam_ogr,
+        "hesapliOgrenci": min(toplam_ogr, hesapli_ogr) if toplam_ogr else hesapli_ogr,
+        "veliliOgrenci": velili_ogr,
+        "sonGirisDestegi": has_login,
+    }
+
+
+def _kademe_trend(db, org_id, sev):
+    """Bir sinif kademesinin son 8 degerlendirilmis denemesindeki net ve puan seyri."""
+    rows = db.execute(
+        "SELECT d.exam_id, d.ad, d.tarih, SUM(o.n) n, SUM(o.sum_net) snet, "
+        "SUM(o.sum_puan) spuan, SUM(o.n_puan) npuan "
+        "FROM kokpit_ozet o JOIN kokpit_deneme d ON d.exam_id = o.exam_id "
+        "WHERE o.organization_id = ? AND o.grade = ? AND o.subject = '*' AND d.genel = 1 "
+        "GROUP BY d.exam_id, d.ad, d.tarih HAVING SUM(o.n) > 0 "
+        "ORDER BY d.tarih, d.exam_id",
+        (org_id, sev),
+    ).fetchall()
+    out = []
+    for r in rows[-8:]:
+        n = r["n"] or 0
+        np = r["npuan"] or 0
+        out.append({
+            "id": r["exam_id"],
+            "ad": r["ad"],
+            "tarih": r["tarih"],
+            "katilan": n,
+            "net": round(r["snet"] / n, 2) if n else None,
+            "puan": round(r["spuan"] / np, 1) if np else None,
+        })
+    return out
+
+
 def okul_geneli(db, org_id, kapsam, args=None):
     t0 = time.perf_counter()
     args = args or {}
-    taban = _okul_verisi(db, org_id, None)
+    ortak = _okul_ortak_yukle(db, org_id)
+    taban = _okul_verisi(db, org_id, None, ortak=ortak)
+    ayar, _ = _ayarlar(db, org_id)
+    okul_ad = _okul_adi(db, org_id)
     kademeler, uyarilar = [], []
     son_genel = None
     for sev in taban["seviyeler"]:
-        v = acilis_verisi(db, org_id, kapsam, sev, args={"donem": args.get("donem") or "tum"})
+        v = acilis_verisi(db, org_id, kapsam, sev, args={"donem": args.get("donem") or "tum"},
+                          ortak=ortak, ayar=ayar, okul_ad=okul_ad)
         if v["seviye"] != sev:
             continue
         kart = {"seviye": sev, "kayitli": v["kayitli"], "degerlendirilen": v["degerlendirilen"],
@@ -1498,7 +1628,13 @@ def okul_geneli(db, org_id, kapsam, args=None):
                     "yuklenmemis": len(v["veriDurumu"]["yuklenmemis"]),
                     "eksikSonuc": (v["veriDurumu"].get("uyari") or {}).get("eksikKarne", 0)}}
         if v["sonDeneme"] and (son_genel is None or v["sonDeneme"]["tarih"] > son_genel["tarih"]):
-            son_genel = dict(v["sonDeneme"], seviye=sev)
+            son_genel = dict(
+                v["sonDeneme"],
+                seviye=sev,
+                katilim=v["kartlar"]["katilim"]["deger"] if kapsam != "veri" else None,
+                katilan=v["kartlar"]["katilim"]["katilan"] if kapsam != "veri" else None,
+                kayitli=v["kayitli"],
+            )
         if kapsam != "veri":
             k = v["kartlar"]
             satir = [s for s in v["subeler"]["satirlar"] if s["n"]]
@@ -1517,6 +1653,7 @@ def okul_geneli(db, org_id, kapsam, args=None):
                 "uyariSayisi": len(v["uyarilar"]),
                 "dersler": [{"ders": d["ders"], "kisa": d["kisa"], "oran": d["oran"], "esikAlti": d["esikAlti"]}
                             for d in v["dersler"]["liste"]],
+                "trend": _kademe_trend(db, org_id, sev),
             })
             for u in v["uyarilar"]:
                 uyarilar.append(dict(u, seviye=sev,
@@ -1524,10 +1661,9 @@ def okul_geneli(db, org_id, kapsam, args=None):
         kademeler.append(kart)
     sira = {k: i for i, k in enumerate(K.UYARI_ONEM)}
     uyarilar.sort(key=lambda u: (sira[u["kod"]], -u["etki"]))
-    ayar, _ = _ayarlar(db, org_id)
     donem = K.donem_coz(args.get("donem") or "tum", [d["tarih"] for d in taban["denemeler"] if d["katilanSeviye"]])
     out = {
-        "okul": {"id": org_id, "ad": _okul_adi(db, org_id)}, "kapsam": kapsam,
+        "okul": {"id": org_id, "ad": okul_ad}, "kapsam": kapsam,
         "yetki": {"analiz": kapsam != "veri", "aksiyon": kapsam in ("platform", "okul")},
         "egitimYili": donem["egitimYili"], "sonDeneme": son_genel,
         "toplam": {"ogrenci": sum(taban["seviyeSayilari"].values()), "kademe": len(kademeler),
@@ -1536,6 +1672,7 @@ def okul_geneli(db, org_id, kapsam, args=None):
                        if _grade(s["class_name"])}),
                    "degerlendirilen": sum(k["degerlendirilen"] for k in kademeler)},
         "kademeler": kademeler, "uyarilar": uyarilar, "veriKalitesi": veri_kalitesi(db, org_id),
+        "kullanimOzeti": kullanim_ozeti(db, org_id),
         "ayarlar": ayar if kapsam != "veri" else None,
     }
     out["sureMs"] = round((time.perf_counter() - t0) * 1000, 1)

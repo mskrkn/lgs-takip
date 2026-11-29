@@ -48,6 +48,27 @@ const Siniflarim = (function () {
   }
 
   // ---------- Ana sayfa: Sınıflarım ----------
+  function sparkHtml(c) {
+    const pts = (c.sparkline || []).filter(p => p && p.net != null);
+    if (pts.length < 2) return '';
+    const W = 180, H = 26, P = 3;
+    const vals = pts.map(p => p.net);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (hi - lo < 1) { hi += 0.5; lo -= 0.5; }
+    const x = (i) => P + (i * (W - 2 * P)) / (pts.length - 1);
+    const y = (v) => H - P - ((v - lo) / (hi - lo)) * (H - 2 * P);
+    const line = pts.map((p, i) => `${x(i).toFixed(1)},${y(p.net).toFixed(1)}`).join(' ');
+    const diff = pts[pts.length - 1].net - pts[0].net;
+    const col = diff < -0.2 ? '#D97706' : '#2563EB';
+    const lx = x(pts.length - 1).toFixed(1), ly = y(pts[pts.length - 1].net).toFixed(1);
+    return `<div class="sn-spark" aria-hidden="true">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="${lx}" cy="${ly}" r="2.8" fill="${col}"/>
+      </svg>
+    </div>`;
+  }
+
   function cardHtml(c, g) {
     const grade = g.grade;
     const subj = subjKeys(c.subjects).map(k => {
@@ -66,7 +87,7 @@ const Siniflarim = (function () {
         ${noData ? '<div class="sn-empty">Bu denemeye bu sınıftan katılım yok.</div>' : (c.focus ? focusHtml(c, g) : `
         <div class="sn-row"><span class="k">Sınıf ortalaması</span><span class="sn-big">${fmt(c.avgNet)}</span></div>
         <div class="sn-row"><span class="k">Kademe ort. ${fmt(g.gradeStats.avgNet)}</span><span>${signed(c.diffFromGrade, ' net')}</span></div>
-        ${c.changeFromPrev != null ? `<div class="sn-row"><span class="k">Önceki denemeye göre</span><span>${signed(c.changeFromPrev)}</span></div>` : ''}`) + `
+        ${c.changeFromPrev != null ? `<div class="sn-row"><span class="k">Önceki denemeye göre</span><span>${signed(c.changeFromPrev)}</span></div>` : ''}`) + sparkHtml(c) + `
         <div class="sn-subjects">${subj}</div>`}
       </button>`;
   }
@@ -338,15 +359,16 @@ const Siniflarim = (function () {
     return `<div class="card-header" style="flex-wrap:wrap;gap:8px"><h3 class="card-title"><span class="card-icon">🎯</span> Kazanım Analizi <small style="font-weight:600;color:var(--text-muted)">(en zayıftan güçlüye)</small></h3>
         <div class="sn-actions"><button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-csv>⬇️ Excel'e aktar</button><button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-pdf>⬇️ PDF</button></div></div>
       <div class="sn-sort" style="margin-bottom:10px">${pill('ALL', 'Tüm dersler')}${subjects.map(k => pill(k, subjLabel(k, d.grade))).join('')}</div>
-      <div class="sn-matrix-wrap"><table class="sn-table"><thead><tr><th class="sn-hide-sm">Ders</th><th>Kazanım</th><th class="num">Soru</th><th class="num">Sınıf</th><th class="sn-hide-sm" style="width:18%"></th><th class="num">Kademe</th><th class="num">Fark</th></tr></thead><tbody>
+      <div class="sn-matrix-wrap"><table class="sn-table"><thead><tr><th class="sn-hide-sm">Ders</th><th>Kazanım</th><th class="num">Soru</th><th class="num">Sınıf</th><th class="sn-hide-sm" style="width:16%"></th><th class="num">Kademe</th><th class="num">Fark</th><th class="num">Aksiyon</th></tr></thead><tbody>
       ${shown.map(k => {
         const diff = k.gradeRate == null ? null : k.classRate - k.gradeRate;
         const key = kazKey(k), isOpen = kazState.open === key, nMiss = (k.missed || []).length;
         return `<tr class="sn-kaz-row ${k.subject === d.mySubject ? 'sn-focus-row' : ''} ${isOpen ? 'sn-kaz-open' : ''}" data-sn-kaz-row="${esc(key)}" title="Yapamayanları görmek için tıklayın"><td class="sn-hide-sm">${esc(subjLabel(k.subject, d.grade, true))}</td>
-          <td style="min-width:220px"><span class="sn-kaz-caret">${isOpen ? '▾' : '▸'}</span> ${esc(k.kazanim)}${nMiss ? ` <span class="sn-kaz-miss-count">${nMiss} öğrenci</span>` : ''}</td><td class="num">${esc(k.questions.join(', '))}</td>
+          <td style="min-width:200px"><span class="sn-kaz-caret">${isOpen ? '▾' : '▸'}</span> ${esc(k.kazanim)}${nMiss ? ` <span class="sn-kaz-miss-count">${nMiss} öğrenci</span>` : ''}</td><td class="num">${esc(k.questions.join(', '))}</td>
           <td class="num"><b>%${Math.round(k.classRate)}</b></td><td class="sn-hide-sm">${bar(k.classRate)}</td>
-          <td class="num">${k.gradeRate == null ? '-' : '%' + Math.round(k.gradeRate)}</td><td class="num">${signed(diff, '')}</td></tr>
-          ${isOpen ? `<tr class="sn-kaz-detail"><td colspan="7">${kazMissHtml(d, k)}</td></tr>` : ''}`;
+          <td class="num">${k.gradeRate == null ? '-' : '%' + Math.round(k.gradeRate)}</td><td class="num">${signed(diff, '')}</td>
+          <td class="num"><button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-assign="${esc(k.subject)}" data-sn-kaz-name="${esc(k.kazanim)}" data-sn-kaz-class="${esc(d.className)}">🎯 Ödev ver</button></td></tr>
+          ${isOpen ? `<tr class="sn-kaz-detail"><td colspan="8">${kazMissHtml(d, k)}</td></tr>` : ''}`;
       }).join('')}
       </tbody></table></div>
       ${list.length > 10 ? `<div style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-all>${kazState.all ? 'Yalnızca ilk 10' : `Tümünü göster (${list.length})`}</button></div>` : ''}
@@ -387,7 +409,12 @@ const Siniflarim = (function () {
     const wrong = rows.filter(r => r.kind === 'Yanlış'), blank = rows.filter(r => r.kind === 'Boş');
     return `<div class="sn-kaz-panel">
         <div class="sn-grade-head" style="flex-wrap:wrap;gap:8px"><b>Bu kazanımı yapamayanlar: ${rows.length} / ${total} öğrenci</b>
-          <div class="sn-actions"><button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-miss-csv>⬇️ Excel</button><button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-miss-pdf>⬇️ PDF</button></div></div>
+          <div class="sn-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-sn-kaz-assign="${esc(k.subject)}" data-sn-kaz-name="${esc(k.kazanim)}" data-sn-kaz-class="${esc(d.className)}">🎯 Telafi ödevi ver</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-msg="${esc(k.kazanim)}" data-sn-kaz-class="${esc(d.className)}" data-sn-kaz-sids="${rows.map(r => r.id).join(',')}">✉️ Yapamayanlara mesaj</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-miss-csv>⬇️ Excel</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-sn-kaz-miss-pdf>⬇️ PDF</button>
+          </div></div>
         ${wrong.length ? `<div class="sn-kaz-group"><div class="sn-kaz-group-t">❌ Yanlış yapanlar (${wrong.length})</div><div class="sn-kaz-chips">${wrong.map(chip).join('')}</div></div>` : ''}
         ${blank.length ? `<div class="sn-kaz-group"><div class="sn-kaz-group-t">⚪ Boş bırakanlar (${blank.length})</div><div class="sn-kaz-chips">${blank.map(chip).join('')}</div></div>` : ''}
         <p class="text-muted" style="font-size:11.5px;margin:6px 0 0">${multi ? 'Bu kazanımın sorularından en az birini kaçıranlar. ' : ''}İsme tıklayınca öğrencinin detayı açılır.</p>
@@ -486,6 +513,7 @@ const Siniflarim = (function () {
     }
     renderDashboard();
     renderSchool();
+    if (typeof window.onSiniflarimLoaded === 'function') window.onSiniflarimLoaded(summary);
   }
 
   async function changeGradeExam(grade, examId) {
@@ -494,6 +522,7 @@ const Siniflarim = (function () {
     summary.grades = summary.grades.map(g => g.grade === grade ? d.grades[0] : g);
     renderDashboard();
     renderSchool();
+    if (typeof window.onSiniflarimLoaded === 'function') window.onSiniflarimLoaded(summary);
   }
 
   function bindEvents() {
@@ -537,6 +566,31 @@ const Siniflarim = (function () {
           columns: ['Ders', 'Kazanım', 'Soru', 'Sınıf', 'Kademe', 'Fark', 'Yapamayanlar'], rows,
           notes: ['Başarı: soruyu doğru yapan öğrencilerin oranı. Fark: kademeye göre yüzde puan. Yapamayanlar: kazanımın sorularından en az birini yanlış yapan ya da boş bırakan öğrenciler.'],
         }, kazPdf);
+        return;
+      }
+      const kazAssignBtn = e.target.closest('[data-sn-kaz-assign]');
+      if (kazAssignBtn) {
+        e.stopPropagation();
+        if (typeof window.openTargetedAssignmentFromKazanim === 'function') {
+          window.openTargetedAssignmentFromKazanim({
+            className: kazAssignBtn.dataset.snKazClass,
+            subjectKey: kazAssignBtn.dataset.snKazAssign,
+            kazanim: kazAssignBtn.dataset.snKazName,
+          });
+        }
+        return;
+      }
+      const kazMsgBtn = e.target.closest('[data-sn-kaz-msg]');
+      if (kazMsgBtn) {
+        e.stopPropagation();
+        if (typeof window.openTargetedMessageForStudents === 'function') {
+          const ids = (kazMsgBtn.dataset.snKazSids || '').split(',').map(Number).filter(Boolean);
+          window.openTargetedMessageForStudents({
+            className: kazMsgBtn.dataset.snKazClass,
+            studentIds: ids,
+            kazanim: kazMsgBtn.dataset.snKazMsg,
+          });
+        }
         return;
       }
       const kazRow = e.target.closest('[data-sn-kaz-row]');
@@ -672,5 +726,5 @@ const Siniflarim = (function () {
     load();
   }
 
-  return { init, openClass, reload: load, renderSchool };
+  return { init, openClass, reload: load, renderSchool, getSummary: () => summary };
 })();

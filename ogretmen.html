@@ -1,192 +1,228 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" class="ogretmen-kabuk-html" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Öğretmen Paneli - EduPusula</title>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <title>Öğretmen Kokpiti · EduPusula</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <script src="js/vendor/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="css/platform.css">
+  <link rel="stylesheet" href="css/theme-light.css">
   <link rel="stylesheet" href="css/teacher/ogretmen.css">
   <link rel="stylesheet" href="css/teacher/siniflarim.css">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#070913">
+  <meta name="theme-color" content="#0B1530">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="EduPusula">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/platform.css">
-  <link rel="stylesheet" href="css/theme-light.css">
-  <script src="js/theme.js"></script>
   <script src="js/pwa.js" defer></script>
 </head>
-<body>
+<body class="ogretmen-kabuk">
   <div class="toast-container" id="toast-container"></div>
 
   <div class="app-layout" id="app-layout">
     <div class="sidebar-overlay"></div>
 
-    <aside class="sidebar">
+    <aside class="sidebar" aria-label="Öğretmen menüsü">
       <div class="sidebar-header">
-        <div class="sidebar-logo">
-          <div class="sidebar-logo-icon">🧭</div>
-          <div class="sidebar-logo-text">
-            <h1>EduPusula</h1>
-            <p>Öğretmen Paneli</p>
+        <a class="tc-brand" href="#dashboard" onclick="event.preventDefault();showPage('dashboard')">
+          <span class="tc-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z"/></svg>
+          </span>
+          <div class="tc-brand-text">
+            <span class="tc-brand-title">EduPusula</span>
+            <span class="tc-brand-sub">Öğretmen Kokpiti</span>
           </div>
-        </div>
+        </a>
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-section-title">Ana Menü</div>
-        <div class="nav-item active" data-page="dashboard">
-          <span class="nav-icon">🏠</span><span>Ana Sayfa</span>
+        <div class="nav-section-title tc-first-sec">Analiz &amp; Takip</div>
+        <div class="nav-item active" data-page="dashboard" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>
+          <span class="nav-label">Genel Bakış</span>
+          <span class="tc-nav-badge" id="nav-badge-dash" style="display:none"></span>
         </div>
-        <div class="nav-item" data-page="school" id="nav-school" style="display:none">
-          <span class="nav-icon">🏫</span><span>Okul Geneli</span>
+        <div class="nav-item" data-page="school" id="nav-school" style="display:none" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg></span>
+          <span class="nav-label">Okul Geneli</span>
         </div>
-        <div class="nav-item" data-page="analytics">
-          <span class="nav-icon">📊</span><span>Analizler</span>
+        <div class="nav-item" data-page="students" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+          <span class="nav-label">Öğrencilerim</span>
+          <span class="tc-nav-badge tc-badge-muted" id="nav-badge-students" style="display:none"></span>
         </div>
-        <div class="nav-item" data-page="students">
-          <span class="nav-icon">👨‍🎓</span><span>Öğrenciler</span>
-        </div>
-        <div class="nav-item" data-page="exams">
-          <span class="nav-icon">📝</span><span>Denemeler</span>
-        </div>
-        <div class="nav-item" data-page="omr">
-          <span class="nav-icon">📷</span><span>Optik Okuma</span>
-        </div>
-        <div class="nav-item" data-page="message">
-          <span class="nav-icon">✉️</span><span>Mesaj Gönder</span>
-        </div>
-        <div class="nav-item" data-page="assignments">
-          <span class="nav-icon">📋</span><span>Ödevler</span>
+        <div class="nav-item" data-page="exams" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16l4-5 4 3 5-7"/></svg></span>
+          <span class="nav-label">Deneme &amp; Kazanım</span>
         </div>
 
-        <div class="nav-item" data-page="ai">
-          <span class="nav-icon">🤖</span><span>Edu AI</span>
+        <div class="nav-section-title">Sınıf Uygulamaları</div>
+        <div class="nav-item" data-page="omr" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+          <span class="nav-label">Optik Okuma</span>
+          <span class="tc-nav-badge" id="nav-badge-omr" style="display:none"></span>
+        </div>
+        <div class="nav-item" data-page="assignments" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+          <span class="nav-label">Ödev Merkezi</span>
+          <span class="tc-nav-badge" id="nav-badge-assignments" style="display:none"></span>
+        </div>
+        <div class="nav-item" data-page="message" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+          <span class="nav-label">İletişim &amp; Rehberlik</span>
         </div>
 
-        <div class="nav-section-title">Yakında</div>
-        <div class="nav-item" data-page="topics">
-          <span class="nav-icon">📚</span><span>Konular</span>
-          <span class="nav-badge">Yakında</span>
+        <div class="nav-section-title">Yardımcı</div>
+        <div class="nav-item" data-page="ai" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg></span>
+          <span class="nav-label">Edu AI Asistan</span>
+        </div>
+        <div class="nav-item" data-page="settings" role="link" tabindex="0">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+          <span class="nav-label">Hesap Ayarları</span>
         </div>
       </nav>
 
       <div class="sidebar-footer">
-        <a class="nav-item" id="nav-back-admin" href="/" style="display:none;text-decoration:none;color:inherit">
-          <span class="nav-icon">🏠</span><span>Yönetim Paneline Dön</span>
+        <a class="nav-item tc-back-admin" id="nav-back-admin" href="/" style="display:none;text-decoration:none">
+          <span class="nav-icon" aria-hidden="true">←</span><span class="nav-label">Yönetim Paneline Dön</span>
         </a>
-        <div class="nav-item" data-page="settings">
-          <span class="nav-icon">⚙️</span><span>Ayarlar</span>
+        <div class="tc-identity" id="teacher-identity">
+          <strong id="tc-id-name">Öğretmen</strong>
+          <span id="tc-id-role">Yükleniyor…</span>
+          <span id="tc-id-homeroom" class="tc-homeroom-pill" style="display:none"></span>
         </div>
-        <button class="pwa-install-btn" style="background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.3);color:#fb7185" onclick="logout()">
-          <span>🚪</span> <span>Çıkış Yap</span>
-        </button>
+        <button type="button" class="tc-logout-btn" onclick="logout()">Çıkış yap</button>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="header">
         <div class="header-left">
-          <button class="menu-toggle" id="menu-toggle">☰</button>
-          <h2 class="page-title" id="page-title">Ana Sayfa <span id="page-subtitle">Kontrol Merkezi</span></h2>
+          <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Menüyü aç">☰</button>
+          <button type="button" class="menu-toggle" id="header-back-btn" onclick="handleHeaderBack()" style="display:none" title="Geri dön">←</button>
+          <h2 class="page-title" id="page-title">Genel Bakış <span id="page-subtitle">Günlük Kokpit</span></h2>
         </div>
-        <div class="header-right" style="display:flex;align-items:center;gap:12px">
-          <div class="header-search">
-            <input type="text" placeholder="Ara... (yakında)" disabled>
-            <span class="search-icon">🔍</span>
+        <div class="header-right" style="display:flex;align-items:center;gap:10px">
+          <div class="tc-quick-search-wrap" id="tc-quick-search-wrap">
+            <span class="tc-search-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
+            <input type="search" id="tc-quick-search" class="tc-quick-search" placeholder="Öğrenci adı, no veya şube ara…" autocomplete="off">
+            <div class="tc-search-dropdown" id="tc-search-dropdown"></div>
           </div>
-          <a class="menu-toggle" id="bildirim-link" href="/bildirimler.html" title="Bildirimler" aria-label="Bildirimler" style="position:relative;text-decoration:none;display:inline-flex;align-items:center;justify-content:center">🔔<span id="bildirim-rozet" aria-hidden="true" style="display:none;position:absolute;top:2px;right:2px;min-width:16px;height:16px;border-radius:99px;background:#EF4444;color:#fff;font-size:9px;font-weight:800;align-items:center;justify-content:center;padding:0 3px"></span></a>
-          <button class="menu-toggle" onclick="showPage('ai')" title="Edu AI" style="color:var(--ai-purple-light)">🤖</button>
-          <div id="header-sub" class="sync-status-pill sync-offline" title="Hesap">
-            <span class="sync-dot"></span><span>Yükleniyor...</span>
-          </div>
+          <button type="button" class="tc-icon-btn" id="bildirim-link" onclick="toggleNotifDrawer()" title="Bildirimler ve Taslak Ödevler" aria-label="Bildirimler">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span id="bildirim-rozet" class="tc-bell-badge" style="display:none"></span>
+          </button>
+          <div id="header-sub" style="display:none"></div>
         </div>
       </header>
 
       <div class="page-content">
-        <!-- ============ ANA SAYFA (Kontrol Merkezi) ============ -->
+        <!-- ============ 1. GENEL BAKIŞ (Öğretmen Günlük Kokpiti) ============ -->
         <section class="page-section active" id="page-dashboard">
-          <div class="greeting-header">
+          <div class="tc-hero-bar">
             <div>
-              <div class="greeting-title" id="greeting-title">👋 Hoş Geldiniz! 🧭</div>
-              <p class="greeting-sub">Öğrencilerinizin gelişimini takip edin, sorunları erken fark edin ve doğru yönlendirmeler yapın.</p>
+              <p class="tc-eyebrow" id="greeting-date">-</p>
+              <h1 class="tc-hero-title" id="greeting-title">Hoş geldiniz</h1>
+              <p class="tc-hero-sub" id="greeting-sub">Sınıflarınızın sınav performansını, eksik kazanımları ve bekleyen işlemleri buradan yönetin.</p>
             </div>
-            <div class="greeting-date" id="greeting-date">📅 -</div>
+            <div class="tc-hero-actions">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="showPage('omr');renderOmrDefinePage()">📷 Optik Okuma</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="openQuickAssignmentCreator()">➕ Hızlı Ödev Ver</button>
+            </div>
           </div>
 
+          <!-- Bekleyen İşler (Taslak Ödevler / Onay Bekleyen Taramalar) -->
+          <div id="dash-pending-strip" class="tc-pending-strip" style="display:none"></div>
+
+          <!-- 4'lü Üst KPI Özeti -->
+          <div class="tc-kpi-strip">
+            <article class="tc-kpi-card">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Sorumlu Öğrenci</span><span class="tc-kpi-ic tc-ic-navy">👨‍🎓</span></div>
+              <div class="tc-kpi-val" id="stat-student-count">-</div>
+              <div class="tc-kpi-foot" id="stat-class-count">Sınıflar yükleniyor…</div>
+            </article>
+            <article class="tc-kpi-card">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl" id="stat-avg-label">Son Deneme Ort.</span><span class="tc-kpi-ic tc-ic-blue">📊</span></div>
+              <div class="tc-kpi-val" id="stat-avg-val">-</div>
+              <div class="tc-kpi-foot" id="stat-avg-foot">Genel deneme ortalaması</div>
+            </article>
+            <article class="tc-kpi-card">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Gelişim Yönü</span><span class="tc-kpi-ic tc-ic-teal">📈</span></div>
+              <div class="tc-kpi-val" id="stat-growth">-</div>
+              <div class="tc-kpi-foot" id="stat-growth-foot">Dönem içi net değişimi</div>
+            </article>
+            <article class="tc-kpi-card">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Takip Gereken</span><span class="tc-kpi-ic tc-ic-amber">⚠️</span></div>
+              <div class="tc-kpi-val" id="stat-attention">-</div>
+              <div class="tc-kpi-foot"><button type="button" class="tc-link-btn" onclick="showPage('students');setStudentFilter('attention', document.querySelector('#student-filter-pills [data-f=attention]'))">Listeyi incele →</button></div>
+            </article>
+          </div>
+
+          <!-- Katman 2: Sınıflarım (Branş Odaklı Kartlar + Mini Trend) -->
           <div id="dash-classes"><div class="card"><p class="text-muted">Sınıflarınız yükleniyor...</p></div></div>
-          <div class="sn-other-title">Diğer analizler</div>
-
-          <div class="stats-grid stats-grid-compact">
-            <div class="stat-card">
-              <div class="stat-icon purple">👨‍🎓</div>
-              <div class="stat-value" id="stat-student-count">-</div>
-              <div class="stat-label">Öğrenci</div>
-            </div>
-            <div class="stat-card">
-              <div class="stat-icon green">📈</div>
-              <div class="stat-value" id="stat-growth">-</div>
-              <div class="stat-label">Gelişim</div>
-            </div>
-            <div class="stat-card">
-              <div class="stat-icon orange">⚠️</div>
-              <div class="stat-value" id="stat-attention">-</div>
-              <div class="stat-label">Dikkat</div>
-            </div>
-          </div>
 
           <div class="grid-2 mt-2" id="dash-two-streams">
             <div class="card" id="dash-general-card">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">📘</span> Genel Denemeler</h3></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">📘</span> Genel Denemeler Özeti</h3></div>
               <div id="dash-general-body"><p class="text-muted">Yükleniyor...</p></div>
             </div>
             <div class="card" id="dash-kazanim-card">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Kazanım Testleri</h3></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Kazanım Testleri (Optik)</h3></div>
               <div id="dash-kazanim-body"><p class="text-muted">Yükleniyor...</p></div>
             </div>
           </div>
 
+          <!-- Katman 3: Şube Seçicili Derin Analiz -->
+          <div class="tc-section-bar mt-2">
+            <div>
+              <h3 class="tc-section-heading">Derin Sınıf &amp; Kazanım Analizi</h3>
+              <p class="tc-section-desc">Birden fazla şubeye giriyorsanız şube seçerek grafikleri ve kazanım haritasını ayrı ayrı inceleyebilirsiniz.</p>
+            </div>
+            <div id="dash-insight-class-pills" class="filter-pills"></div>
+          </div>
+
           <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🧭</span> EduPusula Öneriyor</h3></div>
+            <div class="card-header"><h3 class="card-title"><span class="card-icon">🧭</span> Öncelikli Aksiyon Önerileri</h3></div>
             <div id="priority-cards" class="priority-cards"><p class="text-muted">Yükleniyor...</p></div>
           </div>
 
-          <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">📈</span> Sınıf Gelişim Grafiği</h3></div>
-            <div class="chart-box"><canvas id="class-trend-chart"></canvas></div>
-            <p class="text-muted" id="growth-caption" style="margin-top:10px;font-size:13px"></p>
-          </div>
+          <div class="grid-2 mt-2">
+            <div class="card">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">📈</span> Net Gelişim Grafiği</h3></div>
+              <div class="chart-box" id="class-trend-box"><canvas id="class-trend-chart"></canvas></div>
+              <p class="text-muted" id="growth-caption" style="margin-top:10px;font-size:13px"></p>
+            </div>
 
-          <div class="card mt-2" id="heatmap-section">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🔥</span> Konu Başarı Haritası</h3></div>
-            <div class="heatmap-grid">
+            <div class="card" id="heatmap-section">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">🔥</span> Zayıf Kazanım Haritası</h3></div>
               <div id="heatmap-list"><p class="text-muted">Yükleniyor...</p></div>
-              <div class="ai-comment-box">
-                <span class="ai-comment-label">🤖 Edu AI</span>
+              <div class="ai-comment-box mt-2">
+                <span class="ai-comment-label">🤖 Edu AI Notu</span>
                 <span id="ai-comment-text">Henüz yeterli veri yok.</span>
               </div>
             </div>
           </div>
 
-          <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🧭</span> Risk Haritası - Başarı Yönü</h3></div>
-            <p class="text-muted" style="font-size:13px">Yatay eksen: son denemelerdeki net değişimi. Dikey eksen: güncel net seviyesi. Sağ-üst (yeşil) = yükselişte, sol-alt (kırmızı) = risk altında.</p>
-            <div class="risk-chart-box"><canvas id="risk-scatter-chart"></canvas></div>
-          </div>
+          <div class="grid-2 mt-2">
+            <div class="card">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">🧭</span> Risk &amp; Başarı Yönü Matrisi</h3></div>
+              <p class="text-muted" style="font-size:12.5px">Yatay: son denemelerdeki net değişimi · Dikey: güncel net. Noktaya tıklayınca öğrenci karnesi açılır.</p>
+              <div class="risk-chart-box" id="risk-scatter-box"><canvas id="risk-scatter-chart"></canvas></div>
+            </div>
 
-          <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Öğrenci Durumları</h3></div>
-            <div id="radar-columns" class="radar-columns"><p class="text-muted">Yükleniyor...</p></div>
+            <div class="card">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Öğrenci Performans Radarı</h3></div>
+              <div id="radar-columns" class="radar-columns"><p class="text-muted">Yükleniyor...</p></div>
+            </div>
           </div>
         </section>
 
-        <!-- ============ ANALİZLER ============ -->
         <!-- ============ SINIF DETAYI (Sınıflarım kartından açılır) ============ -->
         <section class="page-section" id="page-class-detail">
           <div id="class-detail-body"><p class="text-muted">Yükleniyor...</p></div>
@@ -197,23 +233,8 @@
           <div id="school-overview-body"><p class="text-muted">Yükleniyor...</p></div>
         </section>
 
-        <section class="page-section" id="page-analytics">
-          <div class="card">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">📊</span> Tüm Sınıfların Ortalaması (Genel Bilgi)</h3></div>
-            <p class="text-muted" style="font-size:13px">Diğer sınıfların yalnızca ortalama net bilgisi gösterilir; öğrenci adları görüntülenmez.</p>
-            <div id="other-class-averages"></div>
-          </div>
-
-          <div class="card mt-2" id="topic-card" style="display:none">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Konu Bazlı Başarı (Seçili Deneme - Sınıfım)</h3></div>
-            <p class="text-muted" style="font-size:13px">Denemeler sayfasından bir deneme seçtiğinizde burada güncellenir.</p>
-            <div id="topic-stats"></div>
-          </div>
-        </section>
-
-        <!-- ============ ÖĞRENCİLER ============ -->
+        <!-- ============ ÖĞRENCİLERİM ============ -->
         <section class="page-section" id="page-students">
-          <!-- KPI Özet Kartları -->
           <div class="student-kpi-grid" id="students-kpi-grid">
             <div class="student-kpi-card">
               <div class="student-kpi-icon kpi-purple">👨‍🎓</div>
@@ -252,22 +273,17 @@
             </div>
           </div>
 
-          <!-- Öğrenci Listesi Ana Kartı -->
           <div class="card">
-            <div class="card-header" style="margin-bottom: 12px;">
+            <div class="card-header" style="margin-bottom:12px">
               <div>
                 <h3 class="card-title"><span class="card-icon">👨‍🎓</span> Sınıfımdaki Öğrenciler (<span id="my-class-name-2">-</span>)</h3>
-                <p class="text-muted" style="font-size:13px;margin-top:2px">Öğrencilerinizi sıralı listeden takip edebilir, herhangi bir öğrenciye tıklayarak tüm deneme, grafik, konu ve karne detaylarını inceleyebilirsiniz.</p>
+                <p class="text-muted" style="font-size:13px;margin-top:2px">Öğrenciye tıklayarak tüm deneme geçmişini, kazanım analizini, gözlem notlarını ve veli görüşme karnesini açabilirsiniz.</p>
               </div>
             </div>
 
-            <!-- Sınıf öğretmeni: kendi sınıfına öğrenci ekleme -->
             <div id="homeroom-actions" style="display:none;margin-bottom:12px"></div>
-
-            <!-- Sınıf seçici (birden fazla sınıfa giren öğretmen için) -->
             <div id="student-class-picker" class="filter-pills" style="display:none;margin-bottom:12px;align-items:center;flex-wrap:wrap"></div>
 
-            <!-- Araç Çubuğu (Arama, Filtre, Sıralama, Görünüm) -->
             <div class="student-toolbar">
               <div class="toolbar-left">
                 <div class="student-search-box">
@@ -275,21 +291,21 @@
                   <input type="text" id="student-search-input" placeholder="Öğrenci adı veya okul no ile ara..." oninput="handleStudentSearch(this.value)">
                 </div>
                 <div class="filter-pills" id="student-filter-pills">
-                  <button type="button" class="filter-pill active" onclick="setStudentFilter('all', this)">Tümü (<span id="count-filter-all">0</span>)</button>
-                  <button type="button" class="filter-pill" onclick="setStudentFilter('rising', this)">🚀 Yükselişte (<span id="count-filter-rising">0</span>)</button>
-                  <button type="button" class="filter-pill" onclick="setStudentFilter('attention', this)">⚠️ Takip (<span id="count-filter-attention">0</span>)</button>
-                  <button type="button" class="filter-pill" onclick="setStudentFilter('fluctuating', this)">〰️ Dalgalı (<span id="count-filter-fluctuating">0</span>)</button>
+                  <button type="button" class="filter-pill active" data-f="all" onclick="setStudentFilter('all', this)">Tümü (<span id="count-filter-all">0</span>)</button>
+                  <button type="button" class="filter-pill" data-f="rising" onclick="setStudentFilter('rising', this)">🚀 Yükselişte (<span id="count-filter-rising">0</span>)</button>
+                  <button type="button" class="filter-pill" data-f="attention" onclick="setStudentFilter('attention', this)">⚠️ Takip (<span id="count-filter-attention">0</span>)</button>
+                  <button type="button" class="filter-pill" data-f="fluctuating" onclick="setStudentFilter('fluctuating', this)">〰️ Dalgalı (<span id="count-filter-fluctuating">0</span>)</button>
                 </div>
               </div>
 
               <div class="toolbar-right">
                 <select id="student-sort-select" class="sort-select" onchange="handleStudentSort(this.value)">
-                  <option value="rank-asc">🏆 Sıralama: Son Net (Yüksek → Düşük)</option>
+                  <option value="rank-asc">🏆 Son Net (Yüksek → Düşük)</option>
                   <option value="avg-desc">📊 Ortalama Net (Yüksek → Düşük)</option>
                   <option value="name-asc">🔤 İsim: A'dan Z'ye</option>
                   <option value="name-desc">🔤 İsim: Z'den A'ya</option>
                   <option value="number-asc">🔢 Okul No (Küçük → Büyük)</option>
-                  <option value="growth-desc">🚀 En Çok Gelişenler (Net Artışı)</option>
+                  <option value="growth-desc">🚀 En Çok Gelişenler</option>
                 </select>
 
                 <div class="view-toggle-btns">
@@ -299,127 +315,245 @@
               </div>
             </div>
 
-            <!-- Öğrenci Sıralı Tablo / Kart Listesi Kapsayıcısı -->
             <div id="student-roster-container">
-              <p class="text-muted" style="padding: 20px; text-align: center;">Öğrenciler yükleniyor...</p>
+              <p class="text-muted" style="padding:20px;text-align:center">Öğrenciler yükleniyor...</p>
             </div>
           </div>
         </section>
 
-        <!-- ============ DENEMELER ============ -->
+        <!-- ============ DENEME & KAZANIM ANALİZİ (Birleştirilmiş Merkez) ============ -->
         <section class="page-section" id="page-exams">
-          <div class="card">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">📝</span> Deneme Seç</h3></div>
-            <select id="exam-select" class="form-control" onchange="loadExamDetail(this.value)">
-              <option value="">Bir deneme seçin...</option>
-            </select>
+          <div class="tc-subtabs" role="tablist" aria-label="Deneme ve kazanım görünümleri">
+            <button type="button" class="tc-subtab active" data-exam-tab="results" onclick="switchExamsHubTab('results')">📘 Deneme Sonuçları</button>
+            <button type="button" class="tc-subtab" data-exam-tab="compare" onclick="switchExamsHubTab('compare')">📊 Şube Karşılaştırma &amp; Kazanım</button>
+            <button type="button" class="tc-subtab" data-exam-tab="curriculum" onclick="switchExamsHubTab('curriculum')">📚 Müfredat &amp; Konu Takibi</button>
           </div>
 
-          <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">📊</span> Sınıf Genel Performansı</h3></div>
-            <div class="chart-box" id="class-bar-chart-box"><p class="text-muted">Sonuçları görmek için yukarıdan bir deneme seçin.</p></div>
-          </div>
-
-          <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">👥</span> Sınıfım (<span id="my-class-name">-</span>)</h3></div>
-            <div id="my-class-results">
-              <p class="text-muted">Sonuçları görmek için yukarıdan bir deneme seçin.</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- ============ OPTİK OKUMA (Kamera OMR) ============ -->
-        <section class="page-section" id="page-omr">
-          <div class="card">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">📷</span> Hızlı Test Tanımla</h3></div>
-            <p class="text-muted" style="font-size:13px">Kırtasiyeden aldığınız hazır konu kavrama testinin cevap anahtarını burada tanımlayın, ardından öğrencilere özel optik cevap kağıtlarını yazdırın. Doldurulan kağıtları telefon kamerasıyla tarama özelliği yakında eklenecek.</p>
-            <div id="omr-define-root"></div>
-          </div>
-
-          <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🗂️</span> Tanımlı Testler</h3></div>
-            <div id="omr-exam-list"><p class="text-muted">Yükleniyor...</p></div>
-          </div>
-        </section>
-
-        <!-- ============ MESAJ GÖNDER ============ -->
-        <section class="page-section" id="page-message">
-          <div class="card">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">✉️</span> Öğrenciye Mesaj Gönder</h3></div>
-            <p class="text-muted" style="font-size:13px">Kendi yazdığınız bir mesajı doğrudan öğrencinin panelinde göstermek için gönderin.</p>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:14px;margin-top:6px">
-              <div>
-                <label class="form-label">Sınıf</label>
-                <select id="message-class-select" class="form-control" disabled></select>
-              </div>
-              <div>
-                <label class="form-label">Öğrenci</label>
-                <select id="message-student-select" class="form-control">
-                  <option value="">Bir öğrenci seçin...</option>
+          <!-- Alt Sekme 1: Deneme Sonuçları -->
+          <div id="exams-pane-results">
+            <div class="card">
+              <div class="card-header" style="flex-wrap:wrap;gap:10px">
+                <h3 class="card-title"><span class="card-icon">📝</span> Deneme Seçin</h3>
+                <select id="exam-select" class="form-control" style="max-width:380px" onchange="loadExamDetail(this.value)">
+                  <option value="">Bir deneme seçin...</option>
                 </select>
               </div>
             </div>
-            <div class="mt-2">
-              <label class="form-label">Mesaj</label>
-              <textarea id="message-text" class="form-control" rows="4" maxlength="500" placeholder="Öğrenciye iletmek istediğiniz mesajı yazın..."></textarea>
+
+            <div class="card mt-2">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">📊</span> Sınıf Genel Performansı</h3></div>
+              <div class="chart-box" id="class-bar-chart-box"><p class="text-muted">Sonuçları görmek için yukarıdan bir deneme seçin.</p></div>
             </div>
-            <button type="button" class="btn btn-primary mt-2" onclick="sendCustomMessage()">📨 Gönder</button>
-            <p class="text-muted" id="message-send-status" style="margin-top:10px;font-size:13px"></p>
+
+            <div class="card mt-2">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">👥</span> Sınıfım (<span id="my-class-name">-</span>)</h3></div>
+              <div id="my-class-results">
+                <p class="text-muted">Sonuçları görmek için yukarıdan bir deneme seçin.</p>
+              </div>
+            </div>
           </div>
-          <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🤖</span> AI Analizi (Deneme)</h3></div>
-            <p class="text-muted" style="font-size:13px">Yukarıda seçtiğiniz öğrenci için basit, kural tabanlı bir güçlü/öncelikli konu özeti üretir.</p>
-            <button type="button" class="btn btn-secondary mt-2" onclick="analyzeSelectedStudent()">🤖 Analiz Et</button>
-            <div id="ai-analysis-box" class="text-muted" style="margin-top:10px;font-size:13px"></div>
+
+          <!-- Alt Sekme 2: Şube Karşılaştırma & Seçili Deneme Kazanımları -->
+          <div id="exams-pane-compare" style="display:none">
+            <div class="card">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">📊</span> Tüm Şubelerin Ortalama Net Karşılaştırması</h3></div>
+              <p class="text-muted" style="font-size:13px">Diğer sınıfların yalnızca ortalama net bilgisi gösterilir; öğrenci isimleri gizlidir.</p>
+              <div id="other-class-averages"></div>
+            </div>
+
+            <div class="card mt-2" id="topic-card" style="display:none">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Seçili Deneme Kazanım Başarısı</h3></div>
+              <p class="text-muted" style="font-size:13px">Zayıf kazanımlardan tek tıkla telafi ödevi oluşturabilirsiniz.</p>
+              <div id="topic-stats"></div>
+            </div>
+          </div>
+
+          <!-- Alt Sekme 3: Müfredat & Konu Takibi (Eski "Konular Yakında"nın gerçek karşılığı) -->
+          <div id="exams-pane-curriculum" style="display:none">
+            <div class="card">
+              <div class="card-header" style="flex-wrap:wrap;gap:10px">
+                <div>
+                  <h3 class="card-title"><span class="card-icon">📚</span> Müfredat &amp; Kazanım Takip Rehberi</h3>
+                  <p class="text-muted" style="font-size:13px;margin-top:2px">Ders ve sınıf seviyesine göre MEB konu/kazanımlarını inceleyin; doğrudan kazanım testi veya ödev hazırlayın.</p>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <select id="curr-subject-select" class="form-control" style="min-width:170px" onchange="loadCurriculumExplorer()"></select>
+                  <select id="curr-grade-select" class="form-control" style="min-width:120px" onchange="loadCurriculumExplorer()">
+                    <option value="8">8. Sınıf</option>
+                    <option value="7">7. Sınıf</option>
+                    <option value="6">6. Sınıf</option>
+                    <option value="5">5. Sınıf</option>
+                  </select>
+                </div>
+              </div>
+              <div id="curriculum-explorer-body" class="mt-2"><p class="text-muted">Müfredat konuları yükleniyor…</p></div>
+            </div>
           </div>
         </section>
 
-        <!-- ============ ÖDEVLER ============ -->
+        <!-- Geriye dönük uyumluluk için eski kimlikler showPage içinde yönlendirilir -->
+        <section class="page-section" id="page-analytics"></section>
+        <section class="page-section" id="page-topics"></section>
+
+        <!-- ============ OPTİK OKUMA (3 Adımlı Saha Akışı) ============ -->
+        <section class="page-section" id="page-omr">
+          <div class="tc-subtabs" role="tablist" aria-label="Optik okuma adımları">
+            <button type="button" class="tc-subtab active" data-omr-tab="list" onclick="switchOmrTab('list')">🗂️ 1. Tanımlı Testler, Form &amp; Kamera Tarama</button>
+            <button type="button" class="tc-subtab" data-omr-tab="create" onclick="switchOmrTab('create')">➕ 2. Yeni Kazanım Testi &amp; Cevap Anahtarı Tanımla</button>
+          </div>
+
+          <div id="omr-pane-list">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title"><span class="card-icon">📷</span> Optik Testlerim ve Kamera Tarama Merkezi</h3>
+                  <p class="text-muted" style="font-size:13px;margin-top:2px">Kalıcı öğrenci QR optik formlarını bir kez yazdırın; tanımladığınız testleri telefon kamerasıyla veya PDF/görsel yükleyerek saniyeler içinde okutun.</p>
+                </div>
+              </div>
+              <div id="omr-exam-list"><p class="text-muted">Yükleniyor...</p></div>
+            </div>
+          </div>
+
+          <div id="omr-pane-create" style="display:none">
+            <div class="card">
+              <div class="card-header"><h3 class="card-title"><span class="card-icon">➕</span> Yeni Kazanım Testi Tanımla</h3></div>
+              <p class="text-muted" style="font-size:13px">Testin ders, sınıf ve kazanımını seçip optik balon taslağı üzerinde doğru şıkları işaretleyin (veya hızlı anahtar kutusuna yapıştırın).</p>
+              <div id="omr-define-root"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ ÖDEV MERKEZİ (Taslaklar + Yeni Ödev + Sonuçlar) ============ -->
         <section class="page-section" id="page-assignments"></section>
 
-        <!-- ============ KONULAR (yakında) ============ -->
-        <section class="page-section" id="page-topics">
-          <div class="card placeholder-page">
-            <div class="placeholder-icon">📚</div>
-            <h3>Konular çok yakında</h3>
-            <p>Müfredat bazlı konu takibi ve ders planı önerileri üzerinde çalışıyoruz.</p>
+        <!-- ============ İLETİŞİM & REHBERLİK (Toplu/Veli Mesaj + Rehber Sınıfım) ============ -->
+        <section class="page-section" id="page-message">
+          <div class="tc-subtabs" id="message-hub-tabs" role="tablist">
+            <button type="button" class="tc-subtab active" data-msg-tab="send" onclick="switchMessageHubTab('send')">✉️ Öğrenci &amp; Veli İletişimi</button>
+            <button type="button" class="tc-subtab" data-msg-tab="homeroom" id="tab-btn-homeroom" onclick="switchMessageHubTab('homeroom')">🏫 Rehber Sınıfım Özeti</button>
+          </div>
+
+          <div id="msg-pane-send">
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title"><span class="card-icon">✉️</span> Mesaj &amp; Bilgilendirme Gönder</h3></div>
+                <p class="text-muted" style="font-size:13px">Tek bir öğrenciye, seçili şubenin tamamına veya performans grubuna mesaj gönderin.</p>
+
+                <div class="mt-2">
+                  <label class="form-label">Alıcı Kapsamı</label>
+                  <div class="filter-pills" id="msg-target-pills">
+                    <button type="button" class="filter-pill active" data-target="single" onclick="setMessageTargetMode('single', this)">👤 Tek Öğrenci</button>
+                    <button type="button" class="filter-pill" data-target="class" onclick="setMessageTargetMode('class', this)">🏫 Tüm Şube</button>
+                    <button type="button" class="filter-pill" data-target="rising" onclick="setMessageTargetMode('rising', this)">🚀 Yükselişte Olanlar</button>
+                    <button type="button" class="filter-pill" data-target="attention" onclick="setMessageTargetMode('attention', this)">⚠️ Takip Gerekenler</button>
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));gap:12px;margin-top:14px">
+                  <div>
+                    <label class="form-label">Şube Seçimi</label>
+                    <select id="message-class-select" class="form-control" onchange="onMessageClassChange()"></select>
+                  </div>
+                  <div id="msg-single-student-wrap">
+                    <label class="form-label">Öğrenci</label>
+                    <select id="message-student-select" class="form-control">
+                      <option value="">Bir öğrenci seçin...</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div id="msg-recipient-preview" class="tc-recipient-note mt-2" style="display:none"></div>
+
+                <div class="mt-2">
+                  <label class="form-label">Hazır Mesaj Şablonları</label>
+                  <div class="filter-pills">
+                    <button type="button" class="filter-pill" onclick="applyMessageTemplate('congrats')">🎉 Tebrik</button>
+                    <button type="button" class="filter-pill" onclick="applyMessageTemplate('support')">💪 Destek &amp; Motivasyon</button>
+                    <button type="button" class="filter-pill" onclick="applyMessageTemplate('homework')">📋 Ödev Hatırlatma</button>
+                    <button type="button" class="filter-pill" onclick="applyMessageTemplate('exam')">📝 Deneme Değerlendirme</button>
+                  </div>
+                </div>
+
+                <div class="mt-2">
+                  <label class="form-label">Mesaj Metni</label>
+                  <textarea id="message-text" class="form-control" rows="4" maxlength="500" placeholder="Öğrencilere / velilere iletmek istediğiniz mesajı yazın..."></textarea>
+                </div>
+
+                <label class="tc-checkbox-row mt-2">
+                  <input type="checkbox" id="message-notify-parents">
+                  <span>Bağlı <strong>veli hesaplarına da</strong> bildirim düşsün</span>
+                </label>
+
+                <div style="display:flex;align-items:center;gap:12px;margin-top:14px">
+                  <button type="button" class="btn btn-primary" id="btn-send-custom-msg" onclick="sendCustomMessage()">📨 Mesajı Gönder</button>
+                  <span class="text-muted" id="message-send-status" style="font-size:13px"></span>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header"><h3 class="card-title"><span class="card-icon">🤖</span> Seçili Öğrenci Hızlı AI Analizi</h3></div>
+                <p class="text-muted" style="font-size:13px">Mesaj yazmadan önce seçtiğiniz öğrencinin güçlü ve öncelikli kazanımlarını tek tıkla özetleyin.</p>
+                <button type="button" class="btn btn-secondary mt-2" onclick="analyzeSelectedStudent()">🤖 Öğrenciyi Analiz Et</button>
+                <div id="ai-analysis-box" class="tc-ai-note-box mt-2">Öğrenci seçip "Öğrenciyi Analiz Et" düğmesine tıklayın.</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="msg-pane-homeroom" style="display:none">
+            <div class="card">
+              <div class="card-header" style="flex-wrap:wrap;gap:10px">
+                <div>
+                  <h3 class="card-title"><span class="card-icon">🏫</span> Sınıf Rehberlik &amp; Takip Özeti</h3>
+                  <p class="text-muted" style="font-size:13px;margin-top:2px">Sınıfınızdaki öğrencilerin deneme katılımı, ödev tamamlama oranı, veli hesabı bağlantısı ve gözlem notları.</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <select id="homeroom-overview-class" class="form-control" style="min-width:140px" onchange="loadHomeroomOverview(this.value)"></select>
+                  <button type="button" class="btn btn-secondary btn-sm" id="homeroom-add-btn" style="display:none" onclick="openHomeroomAddStudent()">➕ Öğrenci Ekle</button>
+                </div>
+              </div>
+              <div id="homeroom-overview-body" class="mt-2"><p class="text-muted">Yükleniyor…</p></div>
+            </div>
           </div>
         </section>
 
-        <!-- ============ EDU AI ============ -->
+        <!-- ============ EDU AI ASİSTAN ============ -->
         <section class="page-section" id="page-ai">
           <div class="card">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🧠</span> Edu AI - Eğitim Asistanın</h3></div>
-            <p class="text-muted">Bugün öğrencilerin hakkında ne öğrenmek istiyorsun?</p>
-            <p class="text-muted" style="font-size:12px">Not: Bu bir sohbet robotu değil - aşağıdaki her soru, sınıfınızın gerçek verilerinden anında hesaplanan bir cevap döndürür.</p>
-            <div class="ai-quick-questions">
-              <button type="button" class="ai-quick-btn ai-blue" onclick="askEduAI('rising')">🔵 En çok gelişen öğrencileri göster</button>
-              <button type="button" class="ai-quick-btn ai-purple" onclick="askEduAI('risk')">🟣 Risk altındaki öğrencileri analiz et</button>
-              <button type="button" class="ai-quick-btn ai-green" onclick="askEduAI('topic')">🟢 Bu hafta hangi konuyu tekrar etmeliyim?</button>
-              <button type="button" class="ai-quick-btn ai-orange" onclick="askEduAI('plan')">🟠 Sınıfım için çalışma planı oluştur</button>
+            <div class="card-header"><h3 class="card-title"><span class="card-icon">🧠</span> Edu AI · Eğitim Asistanın</h3></div>
+            <p class="text-muted">Sınıfınızın gerçek sınav ve kazanım verilerinden anında üretilen pedagojik analizler:</p>
+            <div class="ai-quick-questions mt-2">
+              <button type="button" class="ai-quick-btn ai-blue" onclick="askEduAI('rising')">🚀 En çok gelişen öğrencileri listele</button>
+              <button type="button" class="ai-quick-btn ai-purple" onclick="askEduAI('risk')">⚠️ Risk altındaki öğrencileri analiz et</button>
+              <button type="button" class="ai-quick-btn ai-green" onclick="askEduAI('topic')">🎯 Bu hafta tekrar edilmesi gereken kazanım</button>
+              <button type="button" class="ai-quick-btn ai-orange" onclick="askEduAI('plan')">📅 Sınıfım için haftalık çalışma rotası öner</button>
             </div>
             <div id="ai-answer" class="mt-2"></div>
           </div>
         </section>
 
-        <!-- ============ AYARLAR ============ -->
-        <!-- ============ ÖĞRENCİ DETAYI (ayrı sayfa - telefon/tablette tam ekran) ============ -->
+        <!-- ============ ÖĞRENCİ DETAYI & VELİ GÖRÜŞME KARNESİ ============ -->
         <section class="page-section" id="page-student-detail">
           <div class="student-detail-toolbar">
             <button type="button" class="btn btn-secondary btn-sm" id="student-detail-back" onclick="closeStudentDetail()">← Geri</button>
-            <button type="button" class="btn-print" onclick="window.print()" title="Öğrenci karnesini yazdır / PDF olarak kaydet">🖨️ Yazdır / Rapor Al</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openQuickMessageForCurrentStudent()">✉️ Öğrenciye Mesaj</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="printParentMeetingReport()" title="Veli görüşmesi için A4 özet karne yazdır / PDF kaydet">🖨️ Veli Görüşme Raporu (A4)</button>
+            </div>
           </div>
           <div id="student-detail-body">
             <p class="text-muted" style="padding:40px;text-align:center">Öğrenci bilgileri yükleniyor...</p>
           </div>
         </section>
 
+        <!-- ============ HESAP AYARLARI ============ -->
         <section class="page-section" id="page-settings">
           <div class="card">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">👤</span> Hesap Bilgisi</h3></div>
+            <div class="card-header"><h3 class="card-title"><span class="card-icon">👤</span> Öğretmen Hesap Bilgileri</h3></div>
             <div class="summary-tile-grid">
               <div class="summary-tile"><div class="label">Ad Soyad</div><div class="value" id="settings-name">-</div></div>
-              <div class="summary-tile"><div class="label">Sınıf</div><div class="value" id="settings-class">-</div></div>
+              <div class="summary-tile"><div class="label">Branş</div><div class="value" id="settings-subject">-</div></div>
+              <div class="summary-tile"><div class="label">Sorumlu Şubeler</div><div class="value" id="settings-class">-</div></div>
+              <div class="summary-tile"><div class="label">Rehber Sınıf</div><div class="value" id="settings-homeroom">-</div></div>
             </div>
           </div>
 
@@ -435,7 +569,7 @@
                 <input type="password" id="pw-new" class="form-control" placeholder="En az 4 karakter">
               </div>
             </div>
-            <button class="btn btn-primary mt-2" onclick="changePassword()">Şifremi Değiştir</button>
+            <button type="button" class="btn btn-primary mt-2" onclick="changePassword()">Şifremi Güncelle</button>
             <p class="text-muted" id="pw-status" style="margin-top:10px;font-size:13px"></p>
           </div>
         </section>
@@ -443,31 +577,49 @@
     </main>
   </div>
 
-  <!-- Mobil Alt Menü -->
+  <!-- Mobil Saha Alt Menüsü (Faz 4: Optik Okuma ve Ödevler doğrudan erişimde) -->
   <nav class="mobile-bottom-nav" id="mobile-bottom-nav">
-    <button class="mobile-nav-item active" data-page="dashboard">
-      <span class="mobile-nav-icon">🏠</span><span class="mobile-nav-label">Ana Sayfa</span>
+    <button type="button" class="mobile-nav-item active" data-page="dashboard">
+      <span class="mobile-nav-icon">🏠</span><span class="mobile-nav-label">Kokpit</span>
     </button>
-    <button class="mobile-nav-item" data-page="analytics">
-      <span class="mobile-nav-icon">📊</span><span class="mobile-nav-label">Analiz</span>
-    </button>
-    <button class="mobile-nav-item" data-page="students">
+    <button type="button" class="mobile-nav-item" data-page="students">
       <span class="mobile-nav-icon">👨‍🎓</span><span class="mobile-nav-label">Öğrenciler</span>
     </button>
-    <button class="mobile-nav-item" data-page="ai">
-      <span class="mobile-nav-icon">🤖</span><span class="mobile-nav-label">Edu AI</span>
+    <button type="button" class="mobile-nav-item" data-page="omr">
+      <span class="mobile-nav-icon">📷</span><span class="mobile-nav-label">Optik</span>
     </button>
-    <button class="mobile-nav-item" data-page="settings">
-      <span class="mobile-nav-icon">⚙️</span><span class="mobile-nav-label">Ayarlar</span>
+    <button type="button" class="mobile-nav-item" data-page="assignments">
+      <span class="mobile-nav-icon">📋</span><span class="mobile-nav-label">Ödevler</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-page="message">
+      <span class="mobile-nav-icon">💬</span><span class="mobile-nav-label">İletişim</span>
     </button>
   </nav>
 
-  <!-- ========== LİSTE MODALI (Düşüş / Tebrik) ========== -->
+  <!-- Panel İçi Bildirim ve Taslak Ödev Çekmecesi (Faz 1 & Faz 3) -->
+  <div class="tc-drawer-overlay" id="tc-notif-overlay" onclick="closeNotifDrawer()"></div>
+  <aside class="tc-notif-drawer" id="tc-notif-drawer" aria-label="Bildirimler ve taslak ödevler">
+    <div class="tc-drawer-head">
+      <div>
+        <h3>Bildirimler &amp; Taslaklar</h3>
+        <p>Okul yönetiminden gelen bildirimler ve ödev önerileri</p>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="markAllTeacherNotifsRead()">Tümünü okundu yap</button>
+        <button type="button" class="tc-icon-btn" onclick="closeNotifDrawer()" aria-label="Kapat">✕</button>
+      </div>
+    </div>
+    <div class="tc-drawer-body" id="tc-notif-body">
+      <p class="text-muted">Yükleniyor…</p>
+    </div>
+  </aside>
+
+  <!-- Liste & Önizleme Modalı -->
   <div class="modal-overlay" id="list-modal-overlay">
     <div class="modal">
       <div class="modal-header">
         <h2 id="list-modal-title">Öğrenciler</h2>
-        <button class="modal-close" onclick="closeListModal()">✕</button>
+        <button type="button" class="modal-close" onclick="closeListModal()">✕</button>
       </div>
       <div class="modal-body" id="list-modal-body"></div>
     </div>

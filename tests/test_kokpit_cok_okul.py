@@ -254,10 +254,16 @@ class CokOkulTesti(unittest.TestCase):
         k6, k7 = d["kademeler"]
         self.assertEqual((k6["kayitli"], k6["subeSayisi"], k6["degerlendirilen"]), (12, 2, 2))
         self.assertTrue(k6["lgs"])
+        self.assertEqual(len(k6["trend"]), 2)
+        self.assertLess(k6["trend"][0]["net"], k6["trend"][1]["net"])
         self.assertFalse(k7["lgs"])
         self.assertIsNone(k7["puan"])
+        self.assertEqual(len(k7["trend"]), 1)
+        self.assertIsNotNone(d["sonDeneme"]["katilim"])
         self.assertTrue(all("seviye" in u for u in d["uyarilar"]))
         self.assertEqual(d["veriKalitesi"], {"ogrenci": 16, "subesiz": 0, "velisiz": 16})
+        self.assertEqual(d["kullanimOzeti"]["kayitliOgrenci"], 16)
+        self.assertIn("ogretmen", d["kullanimOzeti"]["roller"])
         self.assertEqual(self.get(11, "/api/okullar/2/kokpit/genel")[0], 403)
 
     def test_ogrenci_arama_okulla_sinirli(self):
@@ -292,14 +298,34 @@ class CokOkulTesti(unittest.TestCase):
                 fs["user_id"], fs["role"] = PLATFORM, "super_admin"
                 self.assertIsNone(kokpit.okul_kabugu_index(db))
                 db.close()
+            with self.app.test_request_context("/index.html?page=exams"):
+                fs["user_id"], fs["role"] = 11, "admin"
+                db = sqlite3.connect(self.yol)
+                db.row_factory = sqlite3.Row
+                html_alt = kokpit.okul_kabugu_index(db).get_data(as_text=True)
+                db.close()
         finally:
             kokpit.S.BASE_DIR = eski
         self.assertIn('<body class="okul-kabuk">', html)
         self.assertIn('class="okul-kabuk-html" data-theme="light"', html)
         self.assertIn('id="page-dashboard"', html)
+        self.assertIn('id="page-kokpit"', html)
         self.assertIn("okul-iskelet", html)
         self.assertIn('id="page-exams"', html)
+        self.assertIn('id="okul-boot-json"', html)
         self.assertFalse(any(ord(c) < 9 for c in html))
+        # İlk HTML içine gömülen önyükleme verisi geçerli JSON olmalı ve Okul Geneli özetini taşımalı
+        import re
+        m = re.search(r'<script id="okul-boot-json" type="application/json">(.*?)</script>', html, re.S)
+        self.assertIsNotNone(m)
+        boot = json.loads(m.group(1))
+        self.assertEqual(boot["okulId"], 1)
+        self.assertEqual(boot["okulAd"], "Atatürk Ortaokulu")
+        self.assertEqual(boot["me"]["role"], "admin")
+        self.assertEqual(boot["genel"]["okul"]["ad"], "Atatürk Ortaokulu")
+        # Alt sayfa (?page=exams) açılışında genel kokpit hesaplanmamalı (gereksiz yük yok)
+        m_alt = re.search(r'<script id="okul-boot-json" type="application/json">(.*?)</script>', html_alt, re.S)
+        self.assertIsNone(json.loads(m_alt.group(1)).get("genel"))
 
     def test_ogretmen_ve_oturumsuz(self):
         s, _ = self.get(11, "/api/okullar/1/kokpit", rol="teacher")
