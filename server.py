@@ -9741,7 +9741,7 @@ def api_teacher_approved_questions():
         return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
     rows = db.execute(
         "SELECT qb.id, qb.display_code, qb.question_text, qb.image_path, qb.subject_id, "
-        "qb.topic_id, qb.difficulty, s.name as subject_name, t.name as topic_name "
+        "qb.topic_id, qb.difficulty, qb.grade_level, s.name as subject_name, t.name as topic_name "
         "FROM question_bank qb LEFT JOIN subjects s ON s.id = qb.subject_id "
         "LEFT JOIN topics t ON t.id = qb.topic_id "
         "WHERE qb.organization_id = ? AND qb.status = 'published' "
@@ -9755,16 +9755,28 @@ def api_teacher_approved_questions():
         "questionText": r["question_text"], "hasImage": bool(r["image_path"]),
         "subjectId": r["subject_id"], "subjectName": r["subject_name"],
         "topicId": r["topic_id"], "topicName": r["topic_name"], "difficulty": r["difficulty"],
+        "gradeLevel": (str(r["grade_level"]).strip() or None) if r["grade_level"] is not None else None,
     } for r in rows]
+
+    # Drive sorularinin dersi metin olarak gelir ("Matematik"); otomatik/akilli
+    # mod ders listesi subjectId ile calistigi icin ayni adli native derse
+    # eslenir. Eslesme yoksa subjectId None kalir (sadece manuel secimde gorunur).
+    subject_ids_by_name = {}
+    for srow in db.execute("SELECT id, name FROM subjects ORDER BY id").fetchall():
+        key = (srow["name"] or "").strip().lower()
+        if key and key not in subject_ids_by_name:
+            subject_ids_by_name[key] = srow["id"]
 
     drive_items = []
     for d in soru_havuzu_merge.fetch_drive_questions_as_dto():
+        sinif = d.get("sinif_duzeyi")
         drive_items.append({
             "kaynak": "drive_havuzu",
             "id": None, "driveReferansId": d["soru_referans_id"], "driveFileId": d["drive_file_id"],
             "displayCode": d["display_id"], "questionText": None, "hasImage": bool(d["drive_file_id"]),
-            "subjectId": None, "subjectName": d["ders"],
+            "subjectId": subject_ids_by_name.get((d["ders"] or "").strip().lower()), "subjectName": d["ders"],
             "topicId": None, "topicName": d["konu_adi"], "difficulty": d["zorluk_derecesi"],
+            "gradeLevel": (str(sinif).strip() or None) if sinif is not None else None,
         })
 
     return jsonify(native_items + drive_items)
@@ -9781,7 +9793,33 @@ def _teacher_can_use_class(class_name):
     return allowed is None or class_name in allowed
 
 
-def _auto_select_drive_questions(subject_name, topic_name, difficulty, exclude_ids=None):
+def _class_grade(class_name):
+    """Sube adindan sinif duzeyini cikarir: "7/A", "7-A", "7A", "7. Sınıf A" -> "7".
+    Bulamazsa None (cagiran taraf sinif filtresini uygulamaz)."""
+    m = re.match(r"\s*(\d{1,2})", class_name or "")
+    return m.group(1) if m else None
+
+
+# Coktan secmeli cevaplarin harf olarak karsilastirilmasi: "A", "a", "A)",
+# "(A)", "A şıkkı", "C) -11" hepsi ayni harfe indirgenir. Harf olmayan
+# cevaplar (acik uclu) eskisi gibi buyuk/kucuk harf duyarsiz tam esitlikle
+# karsilastirilir.
+_CEVAP_HARF_RE = re.compile(r"^\(?\s*([A-Ea-e])\s*(?:[\)\.\-:]|\s|$)")
+
+
+def _cevap_esit(verilen, dogru):
+    v = (verilen or "").strip()
+    d = (dogru or "").strip()
+    if not v or not d:
+        return False
+    mv = _CEVAP_HARF_RE.match(v)
+    md = _CEVAP_HARF_RE.match(d)
+    if mv and md:
+        return mv.group(1).upper() == md.group(1).upper()
+    return v.lower() == d.lower()
+
+
+def _auto_select_drive_questions(subject_name, topic_name, difficulty, exclude_ids=None, grade_level=None):
     """Faz 7 (edupusula-drive-entegrasyon-prompt.md bölüm 6): otomatik ödev
     modunun Drive Soru Havuzu tarafı. subject_id/topic_id native'in
     INTEGER FK'leri olduğu için, çağıran taraf bunları ÖNCE isme çözümleyip
@@ -9791,7 +9829,7 @@ def _auto_select_drive_questions(subject_name, topic_name, difficulty, exclude_i
     çağıran taraf native ile Drive adaylarını BİRLEŞTİRİP karıştırdıktan
     sonra kendi kesiyor (bkz. api_teacher_create_assignment 'auto' dalı)."""
     exclude_ids = exclude_ids or set()
-    items = soru_havuzu_merge.fetch_drive_questions_as_dto(ders=subject_name)
+    items = soru_havuzu_merge.fetch_drive_questions_as_dto(sinif_duzeyi=grade_level, ders=subject_name)
     if topic_name:
         items = [i for i in items if (i.get("konu_adi") or "").strip().lower() == topic_name.strip().lower()]
     if difficulty:
@@ -9799,7 +9837,7 @@ def _auto_select_drive_questions(subject_name, topic_name, difficulty, exclude_i
     return [i for i in items if i["soru_referans_id"] not in exclude_ids]
 
 
-def _auto_select_questions(db, org_id, subject_id, topic_id, difficulty, count, exclude_ids=None):
+def _auto_select_questions(db, org_id, subject_id, topic_id, difficulty, count, exclude_ids=None, grade_level=None):
     """admin-panel-soru-havuzu-2 bölüm 10.7 (Otomatik ödev): öğretmenin
     verdiği filtrelere uyan `count` kadar yayınlanmış soru seçer. Yeterli
     soru yoksa BULUNAN kadarıyla döner (çağıran taraf sayıyı kontrol eder) -
@@ -9816,6 +9854,12 @@ def _auto_select_questions(db, org_id, subject_id, topic_id, difficulty, count, 
     if difficulty:
         query += "AND difficulty=? "
         params.append(difficulty)
+    if grade_level:
+        # grade_level eski kayitlarda hic yazilmamis olabilir (bkz. init_db
+        # notu) - sinifi bilinmeyen sorular disarida birakilmaz, sadece
+        # BASKA bir sinifa ait oldugu bilinenler elenir.
+        query += "AND (grade_level=? OR grade_level IS NULL OR grade_level='') "
+        params.append(str(grade_level))
     if exclude_ids:
         query += f"AND id NOT IN ({','.join('?' * len(exclude_ids))}) "
         params += list(exclude_ids)
@@ -9905,6 +9949,7 @@ def _smart_select_questions_for_student(db, org_id, student_id, subject_id, grad
     if len(selected) < count:
         filler = _auto_select_questions(
             db, org_id, subject_id, None, None, count - len(selected), exclude_ids=seen_native,
+            grade_level=grade_level,
         )
         selected.extend({"kaynak": "native_db", "question_bank_id": qid} for qid in filler)
 
@@ -9966,6 +10011,9 @@ def api_teacher_create_assignment():
         drive_question_ids = data.get("driveQuestionIds") or []
         if not isinstance(question_ids, list) or not isinstance(drive_question_ids, list) or not (question_ids or drive_question_ids):
             return jsonify({"error": "En az bir soru seçilmeli."}), 400
+        # Ayni soru iki kez gelirse odevde iki kez yer almasin (sira korunur).
+        question_ids = list(dict.fromkeys(question_ids))
+        drive_question_ids = list(dict.fromkeys(drive_question_ids))
 
         items = []
         if question_ids:
@@ -10006,10 +10054,15 @@ def api_teacher_create_assignment():
         subject_id = data.get("subjectId")
         topic_id = data.get("topicId")
         difficulty = (data.get("difficulty") or "").strip() or None
-        count = data.get("questionCount")
-        if not subject_id or not count or int(count) < 1:
+        try:
+            count = int(data.get("questionCount") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if not subject_id or count < 1:
             return jsonify({"error": "Ders ve soru sayısı gerekli."}), 400
-        count = int(count)
+        # Sube adindan sinif duzeyi ("7/A" -> "7"): 7. sinifa 5./8. sinif
+        # sorusu gitmesin. Akilli mod bunu zaten ogrenci bazinda yapiyordu.
+        grade_level = _class_grade(class_name)
 
         # Faz 7 (bölüm 6): önce native'den TÜM eşleşen adaylar (LIMIT YOK,
         # 10000 sadece kaçak/anormal veriye karşı güvenlik sınırı) + Drive
@@ -10017,7 +10070,7 @@ def api_teacher_create_assignment():
         # KARIŞTIRILIR, sonra `count` kadarı çekilir - "her iki kaynaktan da
         # rastgele seçim" (bölüm 6) sadece native tükenince Drive'a
         # düşülmesinden farklı, gerçekten karışık bir sonuç verir.
-        native_ids = _auto_select_questions(db, org_id, subject_id, topic_id, difficulty, 10000)
+        native_ids = _auto_select_questions(db, org_id, subject_id, topic_id, difficulty, 10000, grade_level=grade_level)
         candidates = [{"kaynak": "native_db", "question_bank_id": qid} for qid in native_ids]
 
         subject_row = db.execute("SELECT name FROM subjects WHERE id=?", (subject_id,)).fetchone()
@@ -10025,7 +10078,7 @@ def api_teacher_create_assignment():
         subject_name = subject_row["name"] if subject_row else None
         if subject_name:
             drive_candidates = _auto_select_drive_questions(
-                subject_name, topic_row["name"] if topic_row else None, difficulty
+                subject_name, topic_row["name"] if topic_row else None, difficulty, grade_level=grade_level
             )
             candidates.extend({
                 "kaynak": "drive_havuzu",
@@ -10040,8 +10093,11 @@ def api_teacher_create_assignment():
 
     else:  # smart
         subject_id = data.get("subjectId")
-        count = data.get("questionCount")
-        if not subject_id or not count or int(count) < 1:
+        try:
+            count = int(data.get("questionCount") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if not subject_id or count < 1:
             return jsonify({"error": "Ders ve soru sayısı gerekli."}), 400
         students = db.execute(
             "SELECT id, class_name FROM students WHERE organization_id=? AND class_name=?",
@@ -10050,8 +10106,8 @@ def api_teacher_create_assignment():
         if not students:
             return jsonify({"error": "Bu sınıfta öğrenci bulunamadı."}), 404
         for s in students:
-            grade_level = (s["class_name"] or "").split("/")[0].strip()
-            items = _smart_select_questions_for_student(db, org_id, s["id"], subject_id, grade_level, int(count))
+            grade_level = _class_grade(s["class_name"]) or (s["class_name"] or "").split("/")[0].strip()
+            items = _smart_select_questions_for_student(db, org_id, s["id"], subject_id, grade_level, count)
             if items:
                 assignments_to_insert.append((s["id"], items))
         if not assignments_to_insert:
@@ -10833,8 +10889,24 @@ def api_student_submit_assignment(assignment_id):
     valid_drive_ids = {r["drive_soru_referans_id"] for r in aq_rows if r["soru_kaynagi"] == "drive_havuzu"}
     drive_lookup = {d["soru_id"]: d for d in soru_havuzu_drive.get_all_questions()} if valid_drive_ids else {}
 
+    # Gonderilen cevap KILITLENIR: ogrenci gonderdikten hemen sonra dogru/
+    # yanlis isaretini gordugu icin, cevabi degistirip yeniden gondermeye
+    # izin vermek dort sikli bir soruda en fazla 4 denemede dogruyu bulmak
+    # demekti (ogretmenin gordugu sonuc anlamsizlasiyordu). Cevaplanmamis
+    # sorular sonradan cevaplanabilir; cevaplanmis olanlar atlanir.
+    already_answered = set()
+    for r in db.execute(
+        "SELECT question_bank_id, soru_kaynagi, drive_soru_referans_id FROM assignment_submissions "
+        "WHERE assignment_id = ? AND student_id = ?", (assignment_id, student_id),
+    ).fetchall():
+        if r["soru_kaynagi"] == "drive_havuzu":
+            already_answered.add(("drive_havuzu", r["drive_soru_referans_id"]))
+        else:
+            already_answered.add(("native_db", r["question_bank_id"]))
+
     now = datetime.now().isoformat()
     saved = 0
+    locked = 0
     for a in answers:
         qid = a.get("questionBankId")
         drive_ref_id = a.get("driveReferansId")
@@ -10845,9 +10917,12 @@ def api_student_submit_assignment(assignment_id):
         if drive_ref_id is not None:
             if drive_ref_id not in valid_drive_ids:
                 continue
+            if ("drive_havuzu", drive_ref_id) in already_answered:
+                locked += 1
+                continue
             d = drive_lookup.get(drive_ref_id) or {}
             correct = (d.get("dogru_cevap") or "").strip()
-            is_correct = bool(correct) and answer_text.lower() == correct.lower()
+            is_correct = _cevap_esit(answer_text, correct)
             db.execute(
                 "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, "
                 "soru_kaynagi, drive_soru_referans_id, answer, is_correct, submitted_at) "
@@ -10867,12 +10942,15 @@ def api_student_submit_assignment(assignment_id):
 
         if qid not in valid_question_ids:
             continue
+        if ("native_db", qid) in already_answered:
+            locked += 1
+            continue
         correct_answer = db.execute(
             "SELECT correct_answer FROM question_bank WHERE id = ?", (qid,)
         ).fetchone()
-        is_correct = (
+        is_correct = bool(
             correct_answer and correct_answer["correct_answer"]
-            and answer_text.strip().lower() == correct_answer["correct_answer"].strip().lower()
+            and _cevap_esit(answer_text, correct_answer["correct_answer"])
         )
         db.execute(
             "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, answer, "
@@ -10891,7 +10969,7 @@ def api_student_submit_assignment(assignment_id):
                          answer=answer_text, is_correct=is_correct_tristate)
         saved += 1
     db.commit()
-    return jsonify({"ok": True, "saved": saved})
+    return jsonify({"ok": True, "saved": saved, "locked": locked})
 
 
 @app.route("/api/student/question-image/<int:question_id>")

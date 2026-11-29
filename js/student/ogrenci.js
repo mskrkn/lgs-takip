@@ -969,39 +969,81 @@
       // input'unda hangi kimlik alaninin dolu oldugu submitAssignment'a
       // data-drive-referans-id ile tasiniyor (questionBankId drive
       // sorularinda null).
-      const questionsHtml = data.questions.map((q, i) => `
+      // Gonderilen cevap kilitlidir (sunucu da degisikligi reddeder) - bkz.
+      // api_student_submit_assignment. Coktan secmeli sorularda serbest metin
+      // yerine A-D secenek dugmeleri gosterilir ("A)" / "a" gibi yazim
+      // farklari yanlis sayilmasin diye); diger turlerde metin kutusu kalir.
+      const isCoktanSecmeli = (t) => !t || /coktan|çoktan/i.test(String(t));
+      const cevapHarfi = (s) => { const m = /^\(?\s*([A-Ea-e])\b/.exec(String(s || '').trim()); return m ? m[1].toUpperCase() : null; };
+      const answerIdAttrs = (q) => `data-question-id="${q.questionBankId ?? ''}" data-drive-referans-id="${escapeHtml(q.driveReferansId ?? '')}"`;
+      let openCount = 0;
+      const questionsHtml = data.questions.map((q, i) => {
+        const kilitli = data.status !== 'active' || !!q.myAnswer;
+        if (!kilitli) openCount++;
+        let answerHtml;
+        if (isCoktanSecmeli(q.questionType)) {
+          const secili = cevapHarfi(q.myAnswer);
+          const harfler = ['A', 'B', 'C', 'D'];
+          if (secili === 'E') harfler.push('E');
+          answerHtml = `
+          <div class="assignment-answer" data-tur="secmeli" ${answerIdAttrs(q)} style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+            ${harfler.map(h => `
+              <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border:1px solid var(--bg-glass-border);border-radius:8px;cursor:${kilitli ? 'default' : 'pointer'};font-weight:600;${secili === h ? 'background:rgba(20,184,166,.15);border-color:#14B8A6' : ''}">
+                <input type="radio" name="assignment-q-${i}" value="${h}" ${secili === h ? 'checked' : ''} ${kilitli ? 'disabled' : ''}> ${h}
+              </label>`).join('')}
+            ${q.isCorrect !== null && q.isCorrect !== undefined ? `<span style="margin-left:4px">${q.isCorrect ? '✅' : '❌'}</span>` : ''}
+          </div>`;
+        } else {
+          answerHtml = `
+          <input type="text" class="form-control assignment-answer" data-tur="metin" ${answerIdAttrs(q)}
+                 style="margin-top:8px;max-width:200px" placeholder="Cevabınız"
+                 value="${escapeHtml(q.myAnswer || '')}" ${kilitli ? 'disabled' : ''}>
+          ${q.isCorrect !== null && q.isCorrect !== undefined ? `<span style="margin-left:8px">${q.isCorrect ? '✅' : '❌'}</span>` : ''}`;
+        }
+        return `
         <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--bg-glass-border)">
           <div style="font-size:13px;color:var(--text-muted)">Soru ${i + 1} — ${escapeHtml(q.displayCode)}</div>
           ${q.questionText ? `<div style="margin-top:6px">${escapeHtml(q.questionText)}</div>` : ''}
           ${q.hasImage && q.imageUrl ? `<img src="${q.imageUrl}" alt="Soru ${i + 1}" style="margin-top:8px;max-width:100%;border-radius:8px;border:1px solid var(--bg-glass-border)" loading="lazy"
                  onerror="this.outerHTML='<p class=&quot;text-muted&quot; style=&quot;margin-top:8px;font-size:12px&quot;>🖼️ Görsel şu an yüklenemedi (silinmiş/taşınmış olabilir) - öğretmeninize danışın.</p>'">` : ''}
-          <input type="text" class="form-control assignment-answer-input"
-                 data-question-id="${q.questionBankId ?? ''}" data-drive-referans-id="${q.driveReferansId ?? ''}"
-                 style="margin-top:8px;max-width:200px" placeholder="Cevabınız"
-                 value="${escapeHtml(q.myAnswer || '')}" ${data.status !== 'active' ? 'disabled' : ''}>
-          ${q.isCorrect !== null && q.isCorrect !== undefined ? `<span style="margin-left:8px">${q.isCorrect ? '✅' : '❌'}</span>` : ''}
-        </div>
-      `).join('');
+          ${answerHtml}
+        </div>`;
+      }).join('');
+      const submitHtml = data.status !== 'active'
+        ? '<p class="text-muted mt-2">Bu ödev artık aktif değil.</p>'
+        : openCount > 0
+          ? `<p class="text-muted" style="margin-top:12px;font-size:12.5px">Gönderdiğiniz cevaplar sonradan değiştirilemez.</p>
+             <button onclick="submitAssignment(${id})" style="margin-top:6px;padding:10px 20px;border:none;border-radius:8px;background:#14B8A6;color:#fff;font-weight:600;cursor:pointer">Gönder</button>`
+          : '<p class="text-muted mt-2">✅ Bu ödevdeki tüm soruları cevapladınız.</p>';
 
       card.innerHTML = `
         <div class="ep-card" style="margin-top:10px">
           <div class="ep-section-hd"><div class="ep-section-title"><div class="ep-section-icon">📋</div> ${escapeHtml(data.title)}</div></div>
           ${data.description ? `<p class="text-muted">${escapeHtml(data.description)}</p>` : ''}
           ${questionsHtml}
-          ${data.status === 'active' ? `<button onclick="submitAssignment(${id})" style="margin-top:14px;padding:10px 20px;border:none;border-radius:8px;background:#14B8A6;color:#fff;font-weight:600;cursor:pointer">Gönder</button>` : '<p class="text-muted mt-2">Bu ödev artık aktif değil.</p>'}
+          ${submitHtml}
           <div id="assignment-submit-status" class="text-muted" style="margin-top:8px;font-size:13px"></div>
         </div>
       `;
     }
 
     async function submitAssignment(id) {
-      const inputs = [...document.querySelectorAll('.assignment-answer-input')];
-      const answers = inputs
-        .map(el => ({
-          questionBankId: el.dataset.questionId ? Number(el.dataset.questionId) : null,
-          driveReferansId: el.dataset.driveReferansId || null,
-          answer: el.value.trim(),
-        }))
+      const fields = [...document.querySelectorAll('.assignment-answer')];
+      const answers = fields
+        .map(el => {
+          let answer = '';
+          if (el.dataset.tur === 'secmeli') {
+            const sec = el.querySelector('input[type="radio"]:checked:not(:disabled)');
+            answer = sec ? sec.value : '';
+          } else if (!el.disabled) {
+            answer = el.value.trim();
+          }
+          return {
+            questionBankId: el.dataset.questionId ? Number(el.dataset.questionId) : null,
+            driveReferansId: el.dataset.driveReferansId || null,
+            answer,
+          };
+        })
         .filter(a => a.answer);
       const statusEl = document.getElementById('assignment-submit-status');
       if (!answers.length) { statusEl.textContent = '❌ En az bir soruyu cevaplayın.'; return; }
