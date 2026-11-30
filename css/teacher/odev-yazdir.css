@@ -36,7 +36,10 @@ body[data-size="kompakt"] { --pr-q-gap: 6px; --pr-font: 11.5px; }
 .pr-head { border-bottom: 2px solid var(--pr-ink); padding-bottom: 8px; margin-bottom: 12px; }
 .pr-head-top { display: flex; gap: 12px; align-items: center; }
 .pr-logo { width: 52px; height: 52px; object-fit: contain; flex: none; }
-.pr-head-text { min-width: 0; }
+.pr-head-text { min-width: 0; flex: 1; }
+.pr-qr { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 25mm; }
+.pr-qr img { width: 22mm; height: 22mm; display: block; }
+.pr-qr span { font-size: 8.5px; line-height: 1.15; text-align: center; color: var(--pr-muted); }
 .pr-school { font-size: 12px; font-weight: 600; color: var(--pr-muted); text-transform: uppercase; letter-spacing: .04em; }
 .pr-title { font-size: 19px; margin: 2px 0 0; line-height: 1.25; }
 .pr-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 12px; }

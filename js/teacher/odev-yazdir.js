@@ -63,6 +63,7 @@
       grid: document.getElementById('opt-grid').checked,
       key: document.getElementById('opt-key').checked,
       meta: document.getElementById('opt-meta').checked,
+      qr: document.getElementById('opt-qr').checked,
     };
   }
 
@@ -88,6 +89,7 @@
             <div class="pr-school">${esc(sc.name)}</div>
             <h1 class="pr-title">${esc(a.title)}</h1>
           </div>
+          ${opts().qr ? `<div class="pr-qr"><img src="/api/teacher/assignments/${a.id}/qr.svg" alt="" onerror="this.parentNode.remove()"><span>Cevaplarını telefondan gir</span></div>` : ''}
         </div>
         <div class="pr-meta">${meta}</div>
         ${who}
@@ -228,7 +230,7 @@
     document.getElementById('pr-toolbar-sub').textContent = `${a.title} · ${a.className} · ${MODE[a.mode] || ''} · ${n}`;
     // Kişiye özel ödevde kitapçık seçeneği anlamsız: herkesin kâğıdı zaten farklı.
     if (DATA.students) document.getElementById('opt-booklet-wrap').style.display = 'none';
-    ['opt-cols', 'opt-size', 'opt-booklet', 'opt-grid', 'opt-key', 'opt-meta'].forEach(idOpt =>
+    ['opt-cols', 'opt-size', 'opt-booklet', 'opt-grid', 'opt-key', 'opt-meta', 'opt-qr'].forEach(idOpt =>
       document.getElementById(idOpt).addEventListener('change', render));
     render();
     if (new URLSearchParams(location.search).get('yazdir') === '1') {

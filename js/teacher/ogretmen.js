@@ -2351,34 +2351,282 @@
       await renderAssignmentsPage();
     }
 
+    // ---- Ödev sonuçları: özet, kazanım × zorluk tablosu, kâğıttan cevap girişi, telafi ----
+    // resultsState: {id, data (results), print (yazdırma verisi: doğru cevap/kazanım/zorluk)}
+    let resultsState = null;
+
+    function arValue(a) {
+      return a.kaynak === 'drive_havuzu' ? `drive:${a.driveReferansId}` : `native:${a.questionBankId}`;
+    }
+
     async function viewAssignmentResults(id) {
       const card = document.getElementById('assignment-results-card');
       card.innerHTML = `<div class="card mt-2"><p class="text-muted">Yükleniyor...</p></div>`;
       card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      const res = await fetch(`/api/teacher/assignments/${id}/results`);
+      const [res, pres] = await Promise.all([
+        fetch(`/api/teacher/assignments/${id}/results`),
+        fetch(`/api/teacher/assignments/${id}/print`),
+      ]);
       const data = await res.json();
-      if (!res.ok) { card.innerHTML = `<div class="card mt-2"><p class="text-muted">❌ ${data.error}</p></div>`; return; }
+      if (!res.ok) { card.innerHTML = `<div class="card mt-2"><p class="text-muted">❌ ${escapeHtml(data.error || '')}</p></div>`; return; }
+      const print = pres.ok ? await pres.json() : null;
+      const qinfo = {};
+      if (print) (print.shared || []).concat(...(print.students || []).map(s => s.questions)).forEach(q => { qinfo[q.value] = q; });
+      resultsState = { id, data, qinfo, entryOpen: resultsState && resultsState.id === id && resultsState.entryOpen };
+      renderAssignmentResults();
+    }
 
-      let rows = data.students.map(s => `
-        <tr style="border-top:1px solid var(--bg-glass-border);font-size:13px">
-          <td style="padding:8px">${escapeHtml(s.firstName + ' ' + s.lastName)}</td>
-          <td style="padding:8px">${s.submitted ? `${s.correctCount}/${s.totalQuestions} doğru` : '<span class="text-muted">Yapılmadı</span>'}</td>
-        </tr>
-      `).join('');
-
+    function renderAssignmentResults() {
+      const { id, data } = resultsState;
+      const card = document.getElementById('assignment-results-card');
+      const st = data.students;
+      const done = st.filter(s => s.submitted);
+      const answered = done.reduce((n, s) => n + s.answers.filter(a => a.answer).length, 0);
+      const correct = done.reduce((n, s) => n + s.correctCount, 0);
+      const avg = answered ? Math.round(100 * correct / answered) : null;
+      const rows = st.map(s => {
+        const n = s.answers.filter(a => a.answer).length;
+        const pct = n ? Math.round(100 * s.correctCount / n) : null;
+        return `
+        <tr>
+          <td>${escapeHtml(s.firstName + ' ' + s.lastName)}</td>
+          <td>${s.submitted ? `${s.correctCount}/${s.totalQuestions} doğru${n < s.totalQuestions ? ` <span class="text-muted">(${s.totalQuestions - n} boş)</span>` : ''}` : '<span class="text-muted">Yapılmadı</span>'}</td>
+          <td>${pct == null ? '' : `<span class="ar-pct ${arTone(pct)}">%${pct}</span>`}</td>
+        </tr>`;
+      }).join('');
       card.innerHTML = `
-        <div class="card mt-2">
-          <div class="card-header">
+        <div class="card mt-2" id="ar-card">
+          <div class="card-header ar-head">
             <h3 class="card-title"><span class="card-icon">📊</span> "${escapeHtml(data.assignment.title)}" Sonuçları</h3>
+            <div class="ar-actions">
+              <button type="button" class="btn ${resultsState.entryOpen ? 'btn-secondary' : 'btn-primary'} btn-sm" onclick="toggleAnswerEntry()">✍️ ${resultsState.entryOpen ? 'Cevap girişini kapat' : 'Kâğıttan cevap gir'}</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="makeRemedialAssignment()" title="Sınıfın %70 altında kaldığı kazanımlardan, aynı zorluk dağılımıyla yeni ödev">🔁 Telafi ödevi</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="printAssignment(${id})">🖨️ Yazdır</button>
+            </div>
           </div>
-          <div class="table-wrapper"><table style="width:100%;border-collapse:collapse">
-            <tr style="text-align:left;color:var(--text-muted);font-size:13px">
-              <th style="padding:8px">Öğrenci</th><th style="padding:8px">Sonuç</th>
-            </tr>
+          <div class="ar-summary">
+            <span><b>${done.length}/${st.length}</b> öğrenci yaptı</span>
+            ${avg == null ? '' : `<span>Sınıf başarısı <b class="ar-pct ${arTone(avg)}">%${avg}</b> <span class="text-muted">(${correct}/${answered} cevap doğru)</span></span>`}
+          </div>
+          <div id="ar-entry">${resultsState.entryOpen ? answerEntryHtml() : ''}</div>
+          ${kazanimMatrixHtml()}
+          <div class="table-wrapper"><table class="ar-table">
+            <tr><th>Öğrenci</th><th>Sonuç</th><th>Başarı</th></tr>
             ${rows}
           </table></div>
-        </div>
-      `;
+        </div>`;
+      if (resultsState.entryOpen) focusFirstEmptyCell();
+    }
+
+    function arTone(pct) {
+      return pct >= 70 ? 'is-good' : pct >= 50 ? 'is-mid' : 'is-low';
+    }
+
+    // Kazanım × zorluk: hangi kazanımda hangi zorlukta zorlanıldı (yalnız cevaplanan sorular).
+    function kazanimMatrixHtml() {
+      const { data, qinfo } = resultsState;
+      const cells = {};  // kod -> {ad, kolay:{n,d}, orta, zor, yok, top}
+      data.students.forEach(s => s.answers.forEach(a => {
+        if (!a.answer) return;
+        const q = qinfo[arValue(a)] || {};
+        const kod = q.kazanimKodu || q.topicName || 'Kazanımı belirtilmemiş';
+        const row = cells[kod] || (cells[kod] = { ad: q.kazanimAdi || '', kolay: { n: 0, d: 0 }, orta: { n: 0, d: 0 }, zor: { n: 0, d: 0 }, yok: { n: 0, d: 0 }, top: { n: 0, d: 0 } });
+        const d = q.difficulty || 'yok';
+        row[d].n++; row.top.n++;
+        if (a.isCorrect) { row[d].d++; row.top.d++; }
+      }));
+      const kods = Object.keys(cells);
+      if (!kods.length) return '<p class="text-muted ar-note">Henüz cevap yok. Kâğıtta çözüldüyse "Kâğıttan cevap gir" ile cevapları girebilirsiniz.</p>';
+      kods.sort((x, y) => (cells[x].top.d / cells[x].top.n) - (cells[y].top.d / cells[y].top.n));
+      const hasYok = kods.some(k => cells[k].yok.n);
+      const cell = c => {
+        if (!c.n) return '<td class="ar-cell is-empty">–</td>';
+        const p = Math.round(100 * c.d / c.n);
+        return `<td class="ar-cell ${arTone(p)}" title="${c.d}/${c.n} doğru">%${p}<small> ${c.d}/${c.n}</small></td>`;
+      };
+      return `
+        <div class="ar-matrix-wrap">
+          <div class="ar-matrix-title">Kazanım × zorluk başarısı <span class="text-muted">(en zayıf üstte)</span></div>
+          <div class="table-wrapper"><table class="ar-matrix">
+            <tr><th>Kazanım</th><th>Kolay</th><th>Orta</th><th>Zor</th>${hasYok ? '<th>?</th>' : ''}<th>Toplam</th></tr>
+            ${kods.map(k => {
+              const r = cells[k];
+              return `<tr><td class="ar-kaz"><b>${escapeHtml(k)}</b>${r.ad ? `<span>${escapeHtml(r.ad)}</span>` : ''}</td>
+                ${cell(r.kolay)}${cell(r.orta)}${cell(r.zor)}${hasYok ? cell(r.yok) : ''}${cell(r.top)}</tr>`;
+            }).join('')}
+          </table></div>
+        </div>`;
+    }
+
+    // ---- Kâğıttan hızlı cevap girişi ----
+    // Hücreye A-E (ya da 1-5) yazınca bir sonraki hücreye geçer; Backspace/Delete
+    // siler, oklar gezdirir. Yalnızca değişen hücreler kaydedilir.
+    function toggleAnswerEntry() {
+      resultsState.entryOpen = !resultsState.entryOpen;
+      renderAssignmentResults();
+    }
+
+    function answerEntryHtml() {
+      const { data, qinfo } = resultsState;
+      const maxQ = Math.max(0, ...data.students.map(s => s.answers.length));
+      const shared = data.students.length && data.students.every(s => s.answers.length === maxQ
+        && s.answers.every((a, i) => arValue(a) === arValue(data.students[0].answers[i])));
+      const keyRow = shared
+        ? `<tr class="ar-key-row"><th>Cevap anahtarı</th>${data.students[0].answers.map(a => `<th>${escapeHtml((qinfo[arValue(a)] || {}).correct || '?')}</th>`).join('')}</tr>` : '';
+      const rows = data.students.map((s, si) => `
+        <tr>
+          <th class="ar-entry-name">${escapeHtml(s.firstName + ' ' + s.lastName)}</th>
+          ${Array.from({ length: maxQ }, (_, qi) => {
+            const a = s.answers[qi];
+            if (!a) return '<td class="ar-entry-na"></td>';
+            const val = (a.answer || '').trim();
+            const tone = a.answer ? (a.isCorrect ? 'is-ok' : 'is-bad') : '';
+            const corr = (qinfo[arValue(a)] || {}).correct || '';
+            return `<td><input class="ar-in ${tone}" maxlength="2" autocomplete="off" autocapitalize="characters" value="${escapeHtml(val)}" data-s="${si}" data-q="${qi}" data-orig="${escapeHtml(val)}"
+              title="${escapeHtml((a.displayCode || '') + (shared ? '' : ' · doğru: ' + corr))}" onkeydown="answerCellKey(event)" oninput="answerCellTyped(this)" onfocus="this.select()"></td>`;
+          }).join('')}
+        </tr>`).join('');
+      return `
+        <div class="ar-entry">
+          <div class="ar-entry-help">
+            Kâğıtlardaki cevapları yazın: <b>A–E</b> (ya da 1–5). Yazınca sonraki soruya geçer; <b>Backspace</b> siler, oklar gezdirir.
+            Boş bırakılan soru "boş" sayılır. Öğrencinin ekrandan verdiği cevaplar da burada görünür ve düzeltilebilir.
+          </div>
+          <div class="table-wrapper ar-entry-scroll"><table class="ar-entry-table">
+            <tr><th></th>${Array.from({ length: maxQ }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
+            ${keyRow}
+            ${rows}
+          </table></div>
+          <div class="ar-entry-foot">
+            <span id="ar-entry-status" class="text-muted"></span>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveAnswerEntry(this)">💾 Cevapları kaydet</button>
+          </div>
+        </div>`;
+    }
+
+    function answerCells() {
+      return [...document.querySelectorAll('#ar-entry .ar-in')];
+    }
+
+    function focusFirstEmptyCell() {
+      const c = answerCells().find(x => !x.value);
+      if (c) c.focus({ preventScroll: true });
+    }
+
+    function moveAnswerFocus(el, dRow, dCol) {
+      const s = Number(el.dataset.s) + dRow;
+      const q = Number(el.dataset.q) + dCol;
+      let next = document.querySelector(`#ar-entry .ar-in[data-s="${s}"][data-q="${q}"]`);
+      if (!next && dCol > 0 && dRow === 0) {
+        // satır sonu: bir alttaki öğrencinin ilk sorusu
+        next = document.querySelector(`#ar-entry .ar-in[data-s="${s + 1}"][data-q="0"]`);
+      }
+      if (next) { next.focus(); next.select(); }
+    }
+
+    // Harf girişi input olayından okunur: telefon klavyeleri keydown'da
+    // tuşu bildirmez ("Unidentified"), yalnızca input olayı güvenilir.
+    function answerCellTyped(el) {
+      const map = { 1: 'A', 2: 'B', 3: 'C', 4: 'D', 5: 'E' };
+      const ch = el.value.trim().slice(-1).toUpperCase();
+      el.value = map[ch] || (/^[A-E]$/.test(ch) ? ch : '');
+      answerCellInput(el);
+      if (el.value) moveAnswerFocus(el, 0, 1);
+    }
+
+    function answerCellKey(ev) {
+      const el = ev.target;
+      const k = ev.key;
+      if (k === 'Backspace' || k === 'Delete') {
+        ev.preventDefault();
+        el.value = '';
+        answerCellInput(el);
+        if (k === 'Backspace') moveAnswerFocus(el, 0, -1);
+      } else if (k === 'ArrowRight' || (k === 'Tab' && !ev.shiftKey)) {
+        ev.preventDefault(); moveAnswerFocus(el, 0, 1);
+      } else if (k === 'ArrowLeft' || (k === 'Tab' && ev.shiftKey)) {
+        ev.preventDefault(); moveAnswerFocus(el, 0, -1);
+      } else if (k === 'ArrowDown' || k === 'Enter') {
+        ev.preventDefault(); moveAnswerFocus(el, 1, 0);
+      } else if (k === 'ArrowUp') {
+        ev.preventDefault(); moveAnswerFocus(el, -1, 0);
+      }
+    }
+
+    function answerCellInput(el) {
+      el.value = el.value.trim().toUpperCase();
+      el.classList.toggle('is-changed', el.value !== el.dataset.orig);
+      el.classList.remove('is-ok', 'is-bad');
+      const n = answerCells().filter(c => c.value !== c.dataset.orig).length;
+      const st = document.getElementById('ar-entry-status');
+      if (st) st.textContent = n ? `${n} değişiklik kaydedilmedi` : '';
+    }
+
+    async function saveAnswerEntry(btn) {
+      const { id, data } = resultsState;
+      const entries = answerCells().filter(c => c.value !== c.dataset.orig).map(c => {
+        const s = data.students[Number(c.dataset.s)];
+        return { studentId: s.studentId, value: arValue(s.answers[Number(c.dataset.q)]), answer: c.value };
+      });
+      const st = document.getElementById('ar-entry-status');
+      if (!entries.length) { st.textContent = 'Değişiklik yok.'; return; }
+      btn.disabled = true;
+      st.textContent = 'Kaydediliyor…';
+      try {
+        const r = await fetch(`/api/teacher/assignments/${id}/answers`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries }),
+        });
+        const out = await r.json();
+        if (!r.ok) throw new Error(out.error || 'Kaydedilemedi.');
+        await viewAssignmentResults(id);
+        const st2 = document.getElementById('ar-entry-status');
+        if (st2) st2.textContent = `✅ ${out.saved} cevap kaydedildi${out.cleared ? `, ${out.cleared} silindi` : ''}.`;
+      } catch (e) {
+        st.textContent = '❌ ' + e.message;
+        btn.disabled = false;
+      }
+    }
+
+    // ---- Telafi ödevi: sınıfın %70 altında kaldığı kazanımlar, aynı zorluk dağılımı ----
+    function makeRemedialAssignment() {
+      const { data, qinfo } = resultsState;
+      const stats = {};
+      const counts = { kolay: 0, orta: 0, zor: 0 };
+      let subject = '';
+      const first = data.students.find(s => s.answers.length);
+      (first ? first.answers : []).forEach(a => {
+        const q = qinfo[arValue(a)] || {};
+        if (counts[q.difficulty] != null) counts[q.difficulty]++;
+      });
+      data.students.forEach(s => s.answers.forEach(a => {
+        const v = arValue(a);
+        const pq = qbFind(v);
+        if (!subject && pq && pq.subjectName) subject = pq.subjectName;
+        if (!a.answer) return;
+        const kod = (qinfo[v] || {}).kazanimKodu;
+        if (!kod) return;
+        const r = stats[kod] || (stats[kod] = { n: 0, d: 0 });
+        r.n++;
+        if (a.isCorrect) r.d++;
+      }));
+      const weak = Object.entries(stats).filter(([, r]) => r.n >= 3 && r.d / r.n < 0.7).map(([k]) => k);
+      if (!Object.keys(stats).length) { alert('Henüz cevap yok; telafi için önce sonuçların girilmesi gerekiyor.'); return; }
+      if (!weak.length) { alert('Sınıf bu ödevdeki tüm kazanımlarda %70 ve üzerinde. Telafi gerektiren kazanım yok.'); return; }
+      if (!(counts.kolay + counts.orta + counts.zor)) counts.orta = Math.max(5, first ? first.answers.length : 5);
+      const recipe = { subjectName: subject, kazanimlar: weak, counts, spread: 'esit', fill: 'komsu', skipUsed: true };
+      const clsSel = document.getElementById('assignment-class');
+      if (clsSel && [...clsSel.options].some(o => o.value === data.assignment.className)) clsSel.value = data.assignment.className;
+      const modeSel = document.getElementById('assignment-mode');
+      if (modeSel) modeSel.value = 'auto';
+      onAssignmentClassChange();
+      applyRecipe(recipe);
+      onAssignmentModeChange();
+      const t = document.getElementById('assignment-title');
+      if (t) t.value = `${data.assignment.title} — Telafi`;
+      const d = document.getElementById('assignment-description');
+      if (d && !d.value) d.value = `Önceki ödevde zorlandığımız kazanımlar: ${weak.join(', ')}`;
+      const card = document.getElementById('new-assignment-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     async function analyzeSelectedStudent() {

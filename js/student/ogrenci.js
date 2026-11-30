@@ -1989,13 +1989,31 @@
     };
 
     // ----- ANA BOOT -----
+    // Kâğıttaki QR (/ogrenci.html?odev=ID): giriş sayfasına yönlenilse bile
+    // sekme oturumunda saklanır, açılışta o ödev doğrudan açılır.
+    function rememberPendingAssignment() {
+      const id = Number(new URLSearchParams(location.search).get('odev'));
+      if (!id) return;
+      try { sessionStorage.setItem('ogr.pendingOdev', String(id)); } catch (e) {}
+      history.replaceState(null, '', location.pathname);
+    }
+
+    function openPendingAssignment() {
+      let id = 0;
+      try { id = Number(sessionStorage.getItem('ogr.pendingOdev')); sessionStorage.removeItem('ogr.pendingOdev'); } catch (e) {}
+      if (!id) return;
+      showPage('assignments');
+      renderAssignmentsList().then(() => openAssignment(id));
+    }
+
     async function boot() {
+      rememberPendingAssignment();
       setupNav();
       const me = await fetch('/api/me').then(r => r.json());
       if (!me.authenticated || me.role !== 'student') { window.location.href='/login.html'; return; }
 
       const data = await fetch('/api/student/overview').then(r => r.json());
-      if (data.error) { document.getElementById('greeting-title').textContent = data.error; return; }
+      if (data.error) { document.getElementById('greeting-title').textContent = data.error; openPendingAssignment(); return; }
       studentData = data;
 
       const s = data.student;
@@ -2067,6 +2085,8 @@
           <span style="font-size:12.5px;color:var(--text-muted)">${c.studentCount} öğrenci</span>
           <span class="ep-class-avg">${c.avgNet}</span>
         </div>`).join('');
+
+      openPendingAssignment();
     }
 
     async function changePassword() {
