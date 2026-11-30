@@ -1573,7 +1573,12 @@
         try {
           const driveStatus = await fetch('/api/admin/soru-havuzu-drive/status').then(r => r.json());
           if (driveStatus.configured && driveStatus.last_error) {
-            driveWarningHtml = `<p class="qb-grid-msg" style="color:#B45309">⚠️ Drive havuzuna şu an ulaşılamıyor, yalnızca yerel sorular gösteriliyor.</p>`;
+            const yenileBtn = '<button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px" onclick="refreshQuestionPool(this)">↻ Havuzu yenile</button>';
+            const dk = driveStatus.age_seconds != null ? Math.max(1, Math.round(driveStatus.age_seconds / 60)) : null;
+            const msg = (driveStatus.expired || dk == null)
+              ? 'Soru havuzuna şu an ulaşılamıyor; havuz soruları gösterilmiyor, yalnızca yerel sorular listede.'
+              : `Soru havuzu ${dk} dakikadır güncellenemiyor; liste eski olabilir (silinen ya da pasif yapılan sorular hâlâ görünebilir).`;
+            driveWarningHtml = `<p class="qb-grid-msg" style="color:#B45309">⚠️ ${msg}${yenileBtn}</p>`;
           }
         } catch (_e) {
           // durum kontrolu basarisiz olsa bile secim ekrani calismaya devam etmeli
@@ -1624,6 +1629,18 @@
       } catch (e) {
         picker.innerHTML = '<p class="qb-grid-msg text-muted">❌ Sorular yüklenemedi.</p>';
       }
+    }
+
+    // Havuz önbelleğini sunucuda temizleyip yeniden okutur, sonra listeyi tazeler.
+    async function refreshQuestionPool(btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Yenileniyor…'; }
+      try {
+        const r = await fetch('/api/admin/soru-havuzu-drive/refresh', { method: 'POST' }).then(x => x.json());
+        if (!r.ok) alert('Soru havuzu hâlâ okunamıyor: ' + (r.last_error || 'bilinmeyen hata'));
+      } catch (e) {
+        alert('Soru havuzu yenilenemedi.');
+      }
+      await loadQuestionPicker();
     }
 
     // Şube seçilince ("7/A" -> 7) liste YALNIZCA o sınıf düzeyine süzülür. Havuzda
