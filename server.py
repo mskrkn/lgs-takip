@@ -1662,6 +1662,19 @@ def _create_question_bank_tables(conn):
     if assignments_cols and "assignment_type" not in assignments_cols:
         conn.execute("ALTER TABLE assignments ADD COLUMN assignment_type TEXT NOT NULL DEFAULT 'manual'")
         conn.commit()
+    # Ödev tarifi (konu/kazanım + zorluk dağılımı) ödevle birlikte saklanır;
+    # öğretmenin adla kaydettiği tarifler ayrı tabloda.
+    if assignments_cols and "recipe_json" not in assignments_cols:
+        conn.execute("ALTER TABLE assignments ADD COLUMN recipe_json TEXT")
+        conn.commit()
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS assignment_recipes ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "organization_id INTEGER NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, "
+        "teacher_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+        "name TEXT NOT NULL, recipe_json TEXT NOT NULL, created_at TEXT NOT NULL)"
+    )
+    conn.commit()
     aq_cols = [r[1] for r in conn.execute("PRAGMA table_info(assignment_questions)").fetchall()]
     if aq_cols and "student_id" not in aq_cols:
         conn.execute("ALTER TABLE assignment_questions ADD COLUMN student_id INTEGER REFERENCES students(id) ON DELETE CASCADE")
@@ -10371,7 +10384,287 @@ def _item_value(item):
     return f"drive:{item['drive_soru_referans_id']}"
 
 
-def _build_assignment_sets(db, org_id, data, mode, class_name):
+# --- Ödev tarifi --------------------------------------------------------
+# Öğretmen kapsamı (ders + konular/kazanımlar) ve zorluk dağılımını
+# ("4 kolay, 4 orta, 2 zor") bir kez girer; otomatik, AI ve akıllı mod aynı
+# tarifle seçer. Seçim saf bir fonksiyondur (_recipe_select): havuz listesi
+# + tarif + zayıf kazanımlar -> sıralı soru listesi ve eksik raporu.
+
+_ZORLUKLAR = ("kolay", "orta", "zor")
+# Bir zorlukta soru yetmezse önce en yakın zorluktan tamamlanır.
+_KOMSU_ZORLUK = {"kolay": ("orta", "zor"), "orta": ("kolay", "zor"), "zor": ("orta", "kolay")}
+_YAYILIM = ("esit", "havuz", "zayif")
+_TAMAMLAMA = ("komsu", "yok")
+
+
+def _parse_recipe(raw):
+    """İstemcinin gönderdiği tarifi doğrular ve sadeleştirir.
+    Dönüş: (recipe, None) ya da (None, hata_metni)."""
+    if not isinstance(raw, dict):
+        return None, "Ödev tarifi okunamadı."
+    subject = str(raw.get("subjectName") or "").strip()
+    if not subject:
+        return None, "Ders seçin."
+
+    def _liste(key, limit):
+        vals = raw.get(key) or []
+        if not isinstance(vals, list):
+            return []
+        out = []
+        for v in vals:
+            s = str(v or "").strip()
+            if s and s not in out:
+                out.append(s[:200])
+        return out[:limit]
+
+    counts = {}
+    for d in _ZORLUKLAR:
+        try:
+            counts[d] = max(0, min(50, int((raw.get("counts") or {}).get(d) or 0)))
+        except (TypeError, ValueError, AttributeError):
+            counts[d] = 0
+    if sum(counts.values()) < 1:
+        return None, "En az bir soru sayısı girin."
+    spread = str(raw.get("spread") or "esit").strip().lower()
+    fill = str(raw.get("fill") or "komsu").strip().lower()
+    return {
+        "subjectName": subject,
+        "topics": _liste("topics", 30),
+        "kazanimlar": _liste("kazanimlar", 60),
+        "counts": counts,
+        "spread": spread if spread in _YAYILIM else "esit",
+        "fill": fill if fill in _TAMAMLAMA else "komsu",
+        "skipUsed": raw.get("skipUsed", True) is not False,
+        "includeUnknownGrade": bool(raw.get("includeUnknownGrade")),
+    }, None
+
+
+def _recipe_scope(pool, recipe, grade):
+    """Havuzdan tarifin kapsamına giren sorular: ders, şubenin sınıf düzeyi,
+    seçilen kazanımlar (verildiyse) ya da seçilen konular (verildiyse)."""
+    subject = recipe["subjectName"].lower()
+    kazanimlar = set(recipe["kazanimlar"])
+    topics = {t.lower() for t in recipe["topics"]}
+    out = []
+    for q in pool:
+        if (q.get("subjectName") or "").strip().lower() != subject:
+            continue
+        if grade and q.get("gradeLevel") != grade:
+            if q.get("gradeLevel") or not recipe["includeUnknownGrade"]:
+                continue
+        if kazanimlar:
+            if (q.get("kazanimKodu") or "").strip() not in kazanimlar:
+                continue
+        elif topics and (q.get("topicName") or "").strip().lower() not in topics:
+            continue
+        out.append(q)
+    return out
+
+
+def _weak_match(kod, weak):
+    """Soru kazanımı zayıf kazanımlardan biriyle (ya da onun alt/üst koduyla) eşleşiyor mu."""
+    kod = (kod or "").strip()
+    if not kod:
+        return None
+    for w in weak or []:
+        if kod == w["kod"] or kod.startswith(w["kod"] + ".") or w["kod"].startswith(kod + "."):
+            return w
+    return None
+
+
+def _recipe_select(scope, recipe, weak=None, used=None, rng=None):
+    """Tarife göre soru seçer. scope: _recipe_scope çıktısı (havuz öğeleri),
+    weak: [{kod, ad, dogruYuzde}], used: bu şubeye daha önce verilen value'lar.
+    Kazanımlara yayılım:
+      esit  - her seferinde o ana kadar en az soru alan kazanımdan seçilir
+      havuz - kapsamdan rastgele (çok sorulu kazanım doğal olarak daha çok gelir)
+      zayif - önce zayıf kazanımlar, sonra eşit yayılım
+    Bir zorlukta soru yetmezse (fill=komsu) en yakın zorluktan, sonra
+    zorluğu girilmemiş sorulardan tamamlanır; bunlar "filledFrom" ile işaretlenir.
+    Dönüş: {"selected": [{value, difficulty, kazanimKodu, reason, filledFor}],
+            "missing": {zorluk: adet}, "skippedUsed": adet}."""
+    rng = rng or random
+    used = used or set()
+    if recipe["skipUsed"]:
+        cands = [q for q in scope if q["value"] not in used]
+        skipped = len(scope) - len(cands)
+    else:
+        cands, skipped = list(scope), 0
+    rng.shuffle(cands)  # eşitlikte rastgele, ama aynı rng ile tekrarlanabilir
+
+    taken = set()
+    per_kaz = collections.Counter()
+
+    def _pick(pool_for, need):
+        out = []
+        while len(out) < need:
+            avail = [q for q in pool_for if q["value"] not in taken]
+            if not avail:
+                break
+            if recipe["spread"] == "havuz":
+                q = avail[0]
+            else:
+                if recipe["spread"] == "zayif" and weak:
+                    weak_avail = [q for q in avail if _weak_match(q.get("kazanimKodu"), weak)]
+                    avail = weak_avail or avail
+                # min() ilk eşleşeni döndürür; cands karıştırıldığı için eşitlikte rastgele.
+                q = min(avail, key=lambda x: per_kaz[(x.get("kazanimKodu") or "").strip()])
+            taken.add(q["value"])
+            per_kaz[(q.get("kazanimKodu") or "").strip()] += 1
+            out.append(q)
+        return out
+
+    def _reason(q):
+        w = _weak_match(q.get("kazanimKodu"), weak)
+        if w:
+            return f"Zayıf kazanım: {w['kod']} (%{round(w['dogruYuzde'])} doğru)"
+        return ""  # kazanım zaten soru satırında görünür; gerekçe yalnızca özel durumlar için
+
+    picked = {d: [] for d in _ZORLUKLAR}
+    filled = {d: [] for d in _ZORLUKLAR}
+    for d in _ZORLUKLAR:
+        if recipe["counts"][d]:
+            picked[d] = _pick([q for q in cands if q.get("difficulty") == d], recipe["counts"][d])
+
+    missing = {}
+    for d in _ZORLUKLAR:
+        need = recipe["counts"][d] - len(picked[d])
+        if need <= 0:
+            continue
+        if recipe["fill"] == "komsu":
+            for alt in _KOMSU_ZORLUK[d]:
+                if need <= 0:
+                    break
+                got = _pick([q for q in cands if q.get("difficulty") == alt], need)
+                filled[d].extend(got)
+                need -= len(got)
+            if need > 0:
+                got = _pick([q for q in cands if not q.get("difficulty")], need)
+                filled[d].extend(got)
+                need -= len(got)
+        if need > 0:
+            missing[d] = need
+
+    selected = []
+    for d in _ZORLUKLAR:  # kolaydan zora sıralı
+        for q in picked[d]:
+            selected.append({"value": q["value"], "difficulty": q.get("difficulty"),
+                             "kazanimKodu": q.get("kazanimKodu"), "reason": _reason(q), "filledFor": None})
+        for q in filled[d]:
+            yerine = q.get("difficulty") or "zorluğu belirsiz"
+            selected.append({"value": q["value"], "difficulty": q.get("difficulty"),
+                             "kazanimKodu": q.get("kazanimKodu"),
+                             "reason": f"{d.capitalize()} yetmedi, {yerine} soruyla tamamlandı",
+                             "filledFor": d})
+    return {"selected": selected, "missing": missing, "skippedUsed": skipped}
+
+
+def _pool_item_to_assignment_item(q):
+    """Havuz öğesini (value'lu) ödev öğesine çevirir."""
+    if q["value"].startswith("native:"):
+        return {"kaynak": "native_db", "question_bank_id": int(q["value"].split(":", 1)[1])}
+    return {"kaynak": "drive_havuzu", "drive_soru_referans_id": q["value"].split(":", 1)[1],
+            "drive_file_id": q.get("driveFileId")}
+
+
+def _class_used_values(db, org_id, class_name):
+    """Bu şubeye (iptal edilmemiş ödevlerde) daha önce verilen sorular."""
+    used = set()
+    for r in db.execute(
+        "SELECT aq.question_bank_id, aq.drive_soru_referans_id FROM assignment_questions aq "
+        "JOIN assignments a ON a.id = aq.assignment_id "
+        "WHERE a.organization_id = ? AND a.class_name = ? AND a.status != 'cancelled'",
+        (org_id, class_name),
+    ).fetchall():
+        used.add(f"native:{r['question_bank_id']}" if r["question_bank_id"] else f"drive:{r['drive_soru_referans_id']}")
+    return used
+
+
+def _student_weak_kazanimlar(db, student_id, pool_by_value, limit=6):
+    """Öğrencinin ödevlerde yanlış yaptığı kazanımlar (en az 2 cevap, %70 altı).
+    Kazanım bilgisi havuz listesinden okunur. Dönüş: [{kod, ad, dogruYuzde}]."""
+    stats = {}
+    for r in db.execute(
+        "SELECT question_bank_id, drive_soru_referans_id, is_correct FROM assignment_submissions WHERE student_id = ?",
+        (student_id,),
+    ).fetchall():
+        value = f"native:{r['question_bank_id']}" if r["question_bank_id"] else f"drive:{r['drive_soru_referans_id']}"
+        q = pool_by_value.get(value)
+        kod = (q.get("kazanimKodu") or "").strip() if q else ""
+        if not kod:
+            continue
+        s = stats.setdefault(kod, {"ad": q.get("kazanimAdi") or kod, "n": 0, "d": 0})
+        s["n"] += 1
+        s["d"] += 1 if r["is_correct"] else 0
+    out = [{"kod": k, "ad": s["ad"], "dogruYuzde": 100.0 * s["d"] / s["n"]}
+           for k, s in stats.items() if s["n"] >= 2 and 100.0 * s["d"] / s["n"] < 70]
+    out.sort(key=lambda w: w["dogruYuzde"])
+    return out[:limit]
+
+
+def _recipe_note(result, weak, recipe):
+    parts = [f"{len(result['selected'])} soru seçildi"]
+    if recipe["spread"] == "zayif":
+        if weak:
+            parts.append("zayıf kazanımlara öncelik verildi: " + ", ".join(w["kod"] for w in weak[:4]))
+        else:
+            parts.append("zayıf kazanım verisi bulunamadı, kazanımlara eşit dağıtıldı")
+    n_filled = sum(1 for s in result["selected"] if s["filledFor"])
+    if n_filled:
+        parts.append(f"{n_filled} soru yakın zorluktan tamamlandı")
+    if result["missing"]:
+        parts.append("eksik kalan: " + ", ".join(f"{n} {d}" for d, n in result["missing"].items()))
+    if result["skippedUsed"]:
+        parts.append(f"bu şubeye daha önce verilen {result['skippedUsed']} soru atlandı")
+    return "; ".join(parts) + "."
+
+
+def _run_recipe(db, org_id, class_name, recipe, per_student=False, rng=None):
+    """Tarifi şube için çalıştırır. per_student=False: tek ortak set.
+    True: her öğrenciye ayrı set (öğrencinin ödevlerdeki zayıf kazanımları,
+    yoksa şubenin deneme zayıflıkları öne alınır).
+    Dönüş: {"shared": result | None, "students": [{id, name, result, weak}] | None,
+            "weak": [...], "scopeSize": n, "note": str}"""
+    pool = _teacher_question_pool(db, org_id)
+    grade = _class_grade(class_name)
+    scope = _recipe_scope(pool, recipe, grade)
+    used = _class_used_values(db, org_id, class_name)
+    class_weak = (_class_weak_kazanimlar(db, org_id, class_name, recipe["subjectName"])
+                  if recipe["spread"] == "zayif" else [])
+    if not per_student:
+        result = _recipe_select(scope, recipe, class_weak, used, rng)
+        return {"shared": result, "students": None, "weak": class_weak, "scopeSize": len(scope),
+                "note": _recipe_note(result, class_weak, recipe), "byValue": {q["value"]: q for q in scope}}
+    by_value = {q["value"]: q for q in pool}
+    students = []
+    for s in db.execute(
+        "SELECT id, first_name, last_name FROM students WHERE organization_id=? AND class_name=? "
+        "ORDER BY first_name, last_name", (org_id, class_name),
+    ).fetchall():
+        weak = _student_weak_kazanimlar(db, s["id"], by_value) or class_weak
+        students.append({"id": s["id"], "name": f"{s['first_name']} {s['last_name']}",
+                         "result": _recipe_select(scope, recipe, weak, used, rng), "weak": weak})
+    total_missing = collections.Counter()
+    n_filled = n_short = 0
+    for st in students:
+        total_missing.update(st["result"]["missing"])
+        if any(x["filledFor"] for x in st["result"]["selected"]):
+            n_filled += 1
+        if st["result"]["missing"]:
+            n_short += 1
+    note = f"{len(students)} öğrenciye ayrı set hazırlandı"
+    if n_filled:
+        note += f"; {n_filled} öğrencide istenen zorlukta soru yetmediği için yakın zorluktan tamamlandı"
+    if n_short:
+        note += f"; {n_short} öğrencinin setinde eksik var"
+    skipped = students[0]["result"]["skippedUsed"] if students else 0
+    if skipped:
+        note += f"; bu şubeye daha önce verilen {skipped} soru atlandı"
+    return {"shared": None, "students": students, "weak": class_weak, "scopeSize": len(scope), "note": note + ".",
+            "byValue": {q["value"]: q for q in scope}}
+
+
+def _build_assignment_sets(db, org_id, data, mode, class_name, report=None):
     """Ödev oluşturma ve yayın öncesi önizlemenin ORTAK soru seçimi.
     Dönüş: (sets, None) ya da (None, (jsonify(...), kod)). sets:
     [(student_id_or_None, [item, ...])] - api_teacher_create_assignment
@@ -10424,6 +10717,32 @@ def _build_assignment_sets(db, org_id, data, mode, class_name):
             assignments_to_insert.append((sid, items))
         if not assignments_to_insert:
             return None, (jsonify({"error": "Bu ders için hiçbir öğrenciye uygun soru bulunamadı."}), 404)
+
+    elif mode in ("auto", "smart") and isinstance(data.get("recipe"), dict):
+        # Ödev tarifi: kapsam (konu/kazanım) + kolay/orta/zor adetleri.
+        recipe, msg = _parse_recipe(data["recipe"])
+        if msg:
+            return None, (jsonify({"error": msg}), 400)
+        run = _run_recipe(db, org_id, class_name, recipe, per_student=(mode == "smart"))
+        by_value = run["byValue"]
+        if mode == "auto":
+            sets = [(None, run["shared"]["selected"])]
+        else:
+            sets = [(st["id"], st["result"]["selected"]) for st in run["students"]]
+        for sid, selected in sets:
+            if selected:
+                assignments_to_insert.append(
+                    (sid, [_pool_item_to_assignment_item(by_value[s["value"]]) for s in selected]))
+        if not assignments_to_insert:
+            return None, (jsonify({"error": "Bu tarife uyan soru bulunamadı. Kapsamı genişletin ya da sayıları azaltın."}), 404)
+        if report is not None:
+            report.update({
+                "recipe": recipe, "note": run["note"], "scopeSize": run["scopeSize"], "weak": run["weak"],
+                "shared": ({k: v for k, v in run["shared"].items()} if run["shared"] else None),
+                "students": ([{"id": st["id"], "missing": st["result"]["missing"],
+                               "selected": st["result"]["selected"]} for st in run["students"]]
+                             if run["students"] is not None else None),
+            })
 
     elif mode == "auto":
         subject_id = data.get("subjectId")
@@ -10510,11 +10829,14 @@ def api_teacher_preview_assignment():
         return jsonify({"error": "Şube seçin."}), 400
     if not _teacher_can_use_class(class_name):
         return jsonify({"error": "Bu sınıfa ödev verme yetkiniz yok."}), 403
-    sets, err = _build_assignment_sets(db, org_id, data, mode, class_name)
+    report = {}
+    sets, err = _build_assignment_sets(db, org_id, data, mode, class_name, report=report)
     if err:
         return err
+    report = report or None  # tarif kullanılmadıysa None
     if mode != "smart":
-        return jsonify({"mode": mode, "shared": [_item_value(i) for i in sets[0][1]], "students": None})
+        return jsonify({"mode": mode, "shared": [_item_value(i) for i in sets[0][1]], "students": None,
+                        "recipeReport": report})
     names = {r["id"]: f"{r['first_name']} {r['last_name']}" for r in db.execute(
         "SELECT id, first_name, last_name FROM students WHERE organization_id=? AND class_name=?",
         (org_id, class_name),
@@ -10522,7 +10844,7 @@ def api_teacher_preview_assignment():
     students = [{"id": sid, "name": names.get(sid, str(sid)), "values": [_item_value(i) for i in items]}
                 for sid, items in sets]
     students.sort(key=lambda s: s["name"])
-    return jsonify({"mode": mode, "shared": None, "students": students})
+    return jsonify({"mode": mode, "shared": None, "students": students, "recipeReport": report})
 
 
 @app.route("/api/teacher/assignments", methods=["POST"])
@@ -10562,12 +10884,18 @@ def api_teacher_create_assignment():
     assignments_to_insert, err = _build_assignment_sets(db, org_id, data, mode, class_name)
     if err:
         return err
+    # Tarif ödevle saklanır: sonuç ekranı ve "aynı tarifle yeni ödev" için.
+    recipe_json = None
+    if isinstance(data.get("recipe"), dict):
+        recipe, _msg = _parse_recipe(data["recipe"])
+        if recipe:
+            recipe_json = json.dumps(recipe, ensure_ascii=False)
 
     now = datetime.now().isoformat()
     cur = db.execute(
         "INSERT INTO assignments (organization_id, teacher_id, class_name, title, description, due_date, "
-        "status, assignment_type, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (org_id, session["user_id"], class_name, title, description, due_date, "active", mode, now, now),
+        "status, assignment_type, recipe_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (org_id, session["user_id"], class_name, title, description, due_date, "active", mode, recipe_json, now, now),
     )
     assignment_id = cur.lastrowid
     for student_id, items in assignments_to_insert:
@@ -10634,6 +10962,7 @@ def api_teacher_list_assignments():
             "createdAt": a["created_at"], "totalStudents": total_students,
             "totalQuestions": total_questions, "submittedStudents": submitted_students,
             "assignmentType": a["assignment_type"],
+            "recipe": json.loads(a["recipe_json"]) if a["recipe_json"] else None,
         })
     return jsonify(out)
 
@@ -11544,12 +11873,13 @@ def api_ai_analyze_student(student_id):
 @app.route("/api/teacher/ai/generate-assignment", methods=["POST"])
 @login_required(role=("teacher", "admin", "super_admin"), permission="ai.generate_assignment")
 def api_ai_generate_assignment():
-    """"AI ile Hazırla": öğretmenin istediği zorluk dağılımına (kolay/orta/zor
-    adetleri) göre, havuzdan (native + Drive) şubenin sınıf düzeyine uygun
-    sorular seçer. Şubenin denemelerdeki zayıf kazanımlarına (kokpit
-    kazanım kırılımı) etiketli sorular her zorluk grubunda ÖNCE seçilir.
-    İçerik ÜRETMEZ; var olan onaylı sorular arasından seçer. Seçim istemciye
-    "value" listesi olarak döner, öğretmen önizlemede değiştirebilir."""
+    """"AI ile Hazırla": ödev tarifine (kapsam + kolay/orta/zor adetleri) göre
+    havuzdan (native + Drive) şubenin sınıf düzeyine uygun sorular seçer.
+    Varsayılan yayılım "zayif": şubenin denemelerdeki zayıf kazanımlarına
+    etiketli sorular her zorlukta ÖNCE seçilir. İçerik ÜRETMEZ; var olan
+    onaylı sorular arasından seçer. Eski istemci alanları (subjectName,
+    topicName, counts, prioritizeWeak, skipUsed, includeUnknownGrade) da
+    tarife çevrilerek kabul edilir."""
     db = get_db()
     org_id = _effective_org_id(db)
     if org_id is None:
@@ -11558,103 +11888,83 @@ def api_ai_generate_assignment():
     class_name = (data.get("className") or "").strip()
     if not class_name or not _teacher_can_use_class(class_name):
         return jsonify({"error": "Bu sınıf için öneri alma yetkiniz yok."}), 403
-    subject_name = (data.get("subjectName") or "").strip()
-    if not subject_name:
-        return jsonify({"error": "Ders seçin."}), 400
-    topic_name = (data.get("topicName") or "").strip().lower() or None
-    counts = {}
-    for d in ("kolay", "orta", "zor"):
-        try:
-            counts[d] = max(0, min(50, int((data.get("counts") or {}).get(d) or 0)))
-        except (TypeError, ValueError):
-            counts[d] = 0
-    if sum(counts.values()) < 1:
-        return jsonify({"error": "En az bir soru sayısı girin."}), 400
-    prioritize_weak = data.get("prioritizeWeak", True) is not False
-    skip_used = data.get("skipUsed", True) is not False
-    include_unknown_grade = bool(data.get("includeUnknownGrade"))
-    grade = _class_grade(class_name)
-
-    def _ok(q):
-        if (q.get("subjectName") or "").strip().lower() != subject_name.lower():
-            return False
-        if grade and q.get("gradeLevel") != grade:
-            if q.get("gradeLevel") or not include_unknown_grade:
-                return False
-        if topic_name and (q.get("topicName") or "").strip().lower() != topic_name:
-            return False
-        return True
-
-    pool = [q for q in _teacher_question_pool(db, org_id) if _ok(q)]
-    used = set()
-    if skip_used:
-        for r in db.execute(
-            "SELECT aq.question_bank_id, aq.drive_soru_referans_id FROM assignment_questions aq "
-            "JOIN assignments a ON a.id = aq.assignment_id "
-            "WHERE a.organization_id = ? AND a.class_name = ? AND a.status != 'cancelled'",
-            (org_id, class_name),
-        ).fetchall():
-            used.add(f"native:{r['question_bank_id']}" if r["question_bank_id"] else f"drive:{r['drive_soru_referans_id']}")
-        pool_fresh = [q for q in pool if q["value"] not in used]
-    else:
-        pool_fresh = pool
-
-    weak = _class_weak_kazanimlar(db, org_id, class_name, subject_name) if prioritize_weak else []
-
-    def _weak_hit(q):
-        kod = (q.get("kazanimKodu") or "").strip()
-        if not kod:
-            return None
-        for w in weak:
-            if kod == w["kod"] or kod.startswith(w["kod"] + ".") or w["kod"].startswith(kod + "."):
-                return w
-        return None
-
-    taken = set()
-    selected = []
-    missing = {}
-
-    def _take(candidates, need, label_for):
-        cands = [q for q in candidates if q["value"] not in taken]
-        random.shuffle(cands)
-        cands.sort(key=lambda q: 0 if _weak_hit(q) else 1)  # sort stabil: karisik kalir
-        out = []
-        for q in cands[:need]:
-            taken.add(q["value"])
-            w = _weak_hit(q)
-            reason = (f"Zayıf kazanım: {w['kod']} (%{round(w['dogruYuzde'])} doğru)" if w else label_for(q))
-            out.append({"value": q["value"], "difficulty": q.get("difficulty"), "reason": reason})
-        return out
-
-    for d in ("kolay", "orta", "zor"):
-        need = counts[d]
-        if not need:
-            continue
-        got = _take([q for q in pool_fresh if q.get("difficulty") == d], need, lambda q: f"Zorluk: {d}")
-        if len(got) < need:
-            # Zorluğu girilmemiş sorularla tamamla (öğretmen önizlemede görür).
-            got += _take([q for q in pool_fresh if not q.get("difficulty")], need - len(got),
-                         lambda q: "Zorluk bilgisi yok (eksik tamamlandı)")
-        if len(got) < need:
-            missing[d] = need - len(got)
-        selected.extend(got)
-
-    parts = [f"{len(selected)} soru seçildi"]
-    if weak:
-        parts.append("zayıf kazanımlara öncelik verildi: " + ", ".join(w["kod"] for w in weak[:4]))
-    elif prioritize_weak:
-        parts.append("bu şube için deneme verisinden zayıf kazanım bulunamadı, zorluğa göre seçildi")
-    if missing:
-        parts.append("eksik kalan: " + ", ".join(f"{n} {d}" for d, n in missing.items()))
-    if skip_used and used:
-        parts.append(f"bu şubeye daha önce verilen {len([q for q in pool if q['value'] in used])} soru atlandı")
+    raw = data.get("recipe")
+    if not isinstance(raw, dict):
+        topic = (data.get("topicName") or "").strip()
+        raw = {
+            "subjectName": data.get("subjectName"), "topics": [topic] if topic else [],
+            "counts": data.get("counts") or {},
+            "spread": "zayif" if data.get("prioritizeWeak", True) is not False else "esit",
+            "skipUsed": data.get("skipUsed", True), "includeUnknownGrade": data.get("includeUnknownGrade"),
+        }
+    recipe, msg = _parse_recipe(raw)
+    if msg:
+        return jsonify({"error": msg}), 400
+    run = _run_recipe(db, org_id, class_name, recipe)
+    result = run["shared"]
     return jsonify({
-        "selected": selected,
-        "weakKazanimlar": weak,
-        "missing": missing,
-        "poolSize": len(pool_fresh),
-        "note": "; ".join(parts) + ".",
+        "selected": result["selected"],
+        "weakKazanimlar": run["weak"],
+        "missing": result["missing"],
+        "poolSize": run["scopeSize"] - result["skippedUsed"],
+        "note": run["note"],
+        "recipe": recipe,
     })
+
+
+@app.route("/api/teacher/assignment-recipes", methods=["GET", "POST"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.create")
+def api_teacher_assignment_recipes():
+    """Öğretmenin adla kaydettiği ödev tarifleri ("6. sınıf kesirler - haftalık")."""
+    db = get_db()
+    org_id = _effective_org_id(db)
+    if org_id is None:
+        return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+    if request.method == "GET":
+        rows = db.execute(
+            "SELECT id, name, recipe_json, created_at FROM assignment_recipes "
+            "WHERE organization_id=? AND teacher_id=? ORDER BY name COLLATE NOCASE",
+            (org_id, session["user_id"]),
+        ).fetchall()
+        return jsonify([{"id": r["id"], "name": r["name"], "recipe": json.loads(r["recipe_json"]),
+                         "createdAt": r["created_at"]} for r in rows])
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()[:80]
+    if not name:
+        return jsonify({"error": "Tarife bir ad verin."}), 400
+    recipe, msg = _parse_recipe(data.get("recipe"))
+    if msg:
+        return jsonify({"error": msg}), 400
+    recipe_json = json.dumps(recipe, ensure_ascii=False)
+    existing = db.execute(
+        "SELECT id FROM assignment_recipes WHERE organization_id=? AND teacher_id=? AND name=?",
+        (org_id, session["user_id"], name),
+    ).fetchone()
+    if existing:  # aynı ad: üzerine yaz
+        db.execute("UPDATE assignment_recipes SET recipe_json=? WHERE id=?", (recipe_json, existing["id"]))
+        rid = existing["id"]
+    else:
+        rid = db.execute(
+            "INSERT INTO assignment_recipes (organization_id, teacher_id, name, recipe_json, created_at) VALUES (?,?,?,?,?)",
+            (org_id, session["user_id"], name, recipe_json, datetime.now().isoformat()),
+        ).lastrowid
+    db.commit()
+    return jsonify({"ok": True, "id": rid})
+
+
+@app.route("/api/teacher/assignment-recipes/<int:recipe_id>", methods=["DELETE"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.create")
+def api_teacher_delete_assignment_recipe(recipe_id):
+    db = get_db()
+    org_id = _effective_org_id(db)
+    cur = db.execute(
+        "DELETE FROM assignment_recipes WHERE id=? AND organization_id=? AND teacher_id=?",
+        (recipe_id, org_id, session["user_id"]),
+    )
+    db.commit()
+    if not cur.rowcount:
+        return jsonify({"error": "Tarif bulunamadı."}), 404
+    return jsonify({"ok": True})
 
 
 def _class_weak_kazanimlar(db, org_id, class_name, subject_name, limit=6):
