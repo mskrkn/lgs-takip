@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ödev Yazdır · EduPusula</title>
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/teacher/odev-yazdir.css">
+</head>
+<body>
+  <div class="pr-toolbar no-print" id="pr-toolbar">
+    <div class="pr-toolbar-title">
+      <b>🖨️ Ödev Yazdır</b>
+      <span id="pr-toolbar-sub" class="pr-muted"></span>
+    </div>
+    <div class="pr-opts">
+      <label>Sütun
+        <select id="opt-cols"><option value="2">İki sütun</option><option value="1">Tek sütun</option></select>
+      </label>
+      <label>Yazı
+        <select id="opt-size"><option value="normal">Normal</option><option value="kompakt">Kompakt (kâğıt tasarrufu)</option></select>
+      </label>
+      <label id="opt-booklet-wrap">Kitapçık
+        <select id="opt-booklet"><option value="tek">Tek kitapçık</option><option value="ab">A ve B (farklı sıra)</option></select>
+      </label>
+      <label class="pr-check"><input type="checkbox" id="opt-grid" checked> Cevap tablosu</label>
+      <label class="pr-check"><input type="checkbox" id="opt-key" checked> Cevap anahtarı</label>
+      <label class="pr-check"><input type="checkbox" id="opt-meta"> Kazanımı soruda göster</label>
+    </div>
+    <div class="pr-actions">
+      <span id="pr-status" class="pr-muted"></span>
+      <button type="button" class="pr-btn" id="pr-print" onclick="printAssignment()" disabled>🖨️ Yazdır / PDF</button>
+    </div>
+    <p class="pr-hint pr-muted">PDF için yazdırma penceresinde hedef olarak "PDF olarak kaydet"i seçin. Cevap anahtarı ayrı sayfadan başlar; öğrencilere dağıtmadan önce ayırın.</p>
+  </div>
+
+  <main id="pr-root"><p class="pr-msg">Yükleniyor…</p></main>
+
+  <script src="js/teacher/odev-yazdir.js"></script>
+</body>
+</html>

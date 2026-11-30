@@ -5,6 +5,7 @@
 - Bir zorlukta soru yetmezse yakın zorluktan tamamlanır (fill=komsu) ya da eksik raporlanır
 - Şubeye daha önce verilen sorular atlanır
 - Önizleme tarif raporu döner; tarif ödevle saklanır; kayıtlı tarifler eklenir/güncellenir/silinir
+- Yazdırma verisi okul adını, soru sırasını, doğru cevabı ve kişiye özel setleri taşır
 """
 import os
 import random
@@ -243,6 +244,35 @@ class TarifUcTestleri(unittest.TestCase):
         self.assertEqual([(x["name"], x["recipe"]["counts"]["kolay"]) for x in liste], [("Haftalık", 5)])
         self.assertEqual(cl.delete(f"/api/teacher/assignment-recipes/{rid}").status_code, 200)
         self.assertEqual(cl.get("/api/teacher/assignment-recipes").get_json(), [])
+
+
+    def test_yazdirma_verisi(self):
+        cl = self.ogretmen()
+        r = cl.post("/api/teacher/assignments", json={
+            "mode": "manual", "className": "7-A", "title": "Kâğıt ödev",
+            "questionValues": ["drive:k1-zor-0", "drive:k1-kolay-0"],
+        })
+        self.assertEqual(r.status_code, 200, r.get_json())
+        d = cl.get(f"/api/teacher/assignments/{r.get_json()['id']}/print").get_json()
+        self.assertEqual(d["school"]["name"], "Test Ortaokulu")
+        self.assertIsNone(d["students"])
+        self.assertEqual([q["displayCode"] for q in d["shared"]], ["K1-ZOR-0", "K1-KOLAY-0"])  # sıra korunur
+        q = d["shared"][0]
+        self.assertEqual((q["correct"], q["multipleChoice"], q["difficulty"], q["kazanimKodu"]),
+                         ("A", True, "zor", "M.7.1.1"))
+        self.assertTrue(q["imageUrl"])
+
+        r = cl.post("/api/teacher/assignments", json={
+            "mode": "smart", "className": "7-A", "title": "Kişiye özel",
+            "smartSets": {"201": ["drive:k2-kolay-0"], "202": ["drive:k2-kolay-1", "drive:k3-orta-0"]},
+        })
+        d = cl.get(f"/api/teacher/assignments/{r.get_json()['id']}/print").get_json()
+        self.assertIsNone(d["shared"])
+        by = {s["id"]: [q["value"] for q in s["questions"]] for s in d["students"]}
+        self.assertEqual(by, {201: ["drive:k2-kolay-0"], 202: ["drive:k2-kolay-1", "drive:k3-orta-0"]})
+
+        self.assertEqual(cl.get("/api/teacher/assignments/999999/print").status_code, 404)
+        self.assertEqual(self.server.app.test_client().get("/odev-yazdir.html").status_code, 200)
 
 
 if __name__ == "__main__":

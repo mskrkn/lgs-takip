@@ -1812,6 +1812,7 @@
           <td style="padding:8px">${a.status === 'active' ? '<span style="color:#4ade80">● Aktif</span>' : '<span style="color:#fb7185">● İptal</span>'}</td>
           <td style="padding:8px;text-align:right;white-space:nowrap">
             <button class="btn btn-secondary btn-sm" onclick="viewAssignmentResults(${a.id})">📊 Sonuçlar</button>
+            <button class="btn btn-secondary btn-sm" title="Öğrenci kâğıdı, cevap anahtarı, PDF" onclick="printAssignment(${a.id})">🖨️ Yazdır</button>
             ${a.recipe ? `<button class="btn btn-secondary btn-sm" title="Bu ödevin tarifiyle (konu, kazanım, zorluk) yeni ödev hazırla" onclick="reuseAssignmentRecipe(${a.id})">🔁 Aynı tarifle</button>` : ''}
             ${a.status === 'active' ? `<button class="btn btn-secondary btn-sm" onclick="cancelAssignment(${a.id})">🚫 İptal Et</button>` : ''}
           </td>
@@ -2162,6 +2163,7 @@
               <input type="text" id="assign-preview-name" class="form-control" placeholder="Ödev başlığı" oninput="document.getElementById('assignment-title').value=this.value">
               <span id="assign-preview-status" class="text-muted" style="font-size:12.5px"></span>
               <button type="button" class="btn btn-secondary" onclick="closeAssignmentPreview()">← Düzenlemeye dön</button>
+              <button type="button" class="btn btn-secondary" title="Yayınlar ve kâğıt çıktısı / PDF sayfasını yeni sekmede açar" onclick="publishPreviewedAssignment(this, true)">🖨️ Yayınla ve Yazdır</button>
               <button type="button" class="btn btn-primary" id="assign-preview-publish" onclick="publishPreviewedAssignment(this)">✅ Onayla &amp; Yayınla</button>
             </div>
           </div>
@@ -2298,7 +2300,9 @@
       renderAssignmentPreview();
     }
 
-    async function publishPreviewedAssignment(btn) {
+    // andPrint: yayından sonra yazdırma sayfası yeni sekmede açılır. Sekme tıklama
+    // anında açılır (açılır pencere engelleyicisi beklemeden sonraki açılışı keser).
+    async function publishPreviewedAssignment(btn, andPrint) {
       const st = assignmentPreviewState;
       const statusEl = document.getElementById('assign-preview-status');
       const title = document.getElementById('assign-preview-name').value.trim();
@@ -2311,6 +2315,7 @@
       } else {
         payload.smartSets = Object.fromEntries(st.students.map(s => [String(s.id), s.values]));
       }
+      const printWin = andPrint ? window.open('', '_blank') : null;
       if (btn) btn.disabled = true;
       statusEl.textContent = 'Yayınlanıyor…';
       try {
@@ -2319,16 +2324,23 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Ödev oluşturulamadı.');
+        if (printWin) printWin.location.href = `/odev-yazdir.html?id=${data.id}&yazdir=1`;
+        else if (andPrint) window.location.href = `/odev-yazdir.html?id=${data.id}`;
         closeAssignmentPreview();
         assignmentPreviewState = null;
         assignmentSelection = [];
         assignmentAiReasons = {};
         await renderAssignmentsPage();
       } catch (err) {
+        if (printWin) printWin.close();
         statusEl.textContent = '❌ ' + err.message;
       } finally {
         if (btn) btn.disabled = false;
       }
+    }
+
+    function printAssignment(id) {
+      window.open(`/odev-yazdir.html?id=${id}`, '_blank');
     }
 
     async function cancelAssignment(id) {

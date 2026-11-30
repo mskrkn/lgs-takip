@@ -1,0 +1,103 @@
+/* Ödev yazdırma / PDF sayfası. Ekranda A4 kâğıt önizlemesi, baskıda yalnızca kâğıtlar. */
+:root {
+  --pr-ink: #111827;
+  --pr-muted: #6B7280;
+  --pr-line: #D1D5DB;
+  --pr-accent: #1E3A8A;
+  --pr-bg: #E5E7EB;
+  --pr-q-gap: 14px;
+  --pr-font: 13px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: var(--pr-bg); color: var(--pr-ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: var(--pr-font); }
+body[data-size="kompakt"] { --pr-q-gap: 6px; --pr-font: 11.5px; }
+
+.pr-muted { color: var(--pr-muted); }
+.pr-msg { text-align: center; padding: 60px 16px; font-size: 15px; }
+
+/* ---- Araç çubuğu (yalnız ekranda) ---- */
+.pr-toolbar { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid var(--pr-line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+.pr-toolbar-title { display: flex; flex-direction: column; min-width: 0; font-size: 14px; }
+.pr-toolbar-title .pr-muted { font-size: 12px; }
+.pr-opts { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12.5px; }
+.pr-opts label { display: inline-flex; gap: 6px; align-items: center; }
+.pr-opts select { font: inherit; padding: 4px 6px; border: 1px solid var(--pr-line); border-radius: 8px; background: #fff; }
+.pr-check { cursor: pointer; }
+.pr-actions { display: flex; gap: 10px; align-items: center; margin-left: auto; font-size: 12.5px; }
+.pr-btn { font: inherit; font-weight: 700; font-size: 14px; color: #fff; background: var(--pr-accent); border: 0; border-radius: 10px; padding: 9px 16px; cursor: pointer; }
+.pr-btn:disabled { opacity: .5; cursor: wait; }
+.pr-hint { flex-basis: 100%; margin: 0; font-size: 11.5px; }
+
+/* ---- Kâğıt ---- */
+#pr-root { padding: 20px 12px 40px; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.pr-sheet { background: #fff; width: 210mm; max-width: 100%; min-height: 297mm; padding: 12mm; box-shadow: 0 4px 18px rgba(0,0,0,.12); display: flex; flex-direction: column; }
+
+.pr-head { border-bottom: 2px solid var(--pr-ink); padding-bottom: 8px; margin-bottom: 12px; }
+.pr-head-top { display: flex; gap: 12px; align-items: center; }
+.pr-logo { width: 52px; height: 52px; object-fit: contain; flex: none; }
+.pr-head-text { min-width: 0; }
+.pr-school { font-size: 12px; font-weight: 600; color: var(--pr-muted); text-transform: uppercase; letter-spacing: .04em; }
+.pr-title { font-size: 19px; margin: 2px 0 0; line-height: 1.25; }
+.pr-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 12px; }
+.pr-booklet { font-weight: 800; border: 1.5px solid var(--pr-ink); border-radius: 6px; padding: 0 8px; }
+.pr-student { display: flex; gap: 24px; margin-top: 10px; font-size: 13px; }
+.pr-student > span { display: inline-flex; align-items: flex-end; gap: 6px; }
+.pr-line { display: inline-block; width: 220px; border-bottom: 1px solid var(--pr-ink); height: 1em; }
+.pr-line-short { width: 70px; }
+.pr-desc { margin: 8px 0 0; font-size: 12px; font-style: italic; }
+
+.pr-questions { list-style: none; margin: 0; padding: 0; column-gap: 9mm; column-rule: 1px solid var(--pr-line); flex: 1; }
+body[data-cols="2"] .pr-questions { column-count: 2; }
+.pr-q { display: flex; gap: 8px; break-inside: avoid; page-break-inside: avoid; margin: 0 0 var(--pr-q-gap); padding-bottom: var(--pr-q-gap); border-bottom: 1px dashed var(--pr-line); }
+.pr-q-no { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--pr-ink); color: #fff; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.pr-q-body { flex: 1; min-width: 0; }
+.pr-q-img { display: block; max-width: 100%; height: auto; }
+body[data-size="kompakt"] .pr-q-img { max-height: 70mm; width: auto; }
+.pr-q-text { white-space: pre-wrap; line-height: 1.5; }
+.pr-q-missing { color: #991B1B; font-style: italic; }
+.pr-q-meta { margin-top: 4px; font-size: 10.5px; color: var(--pr-muted); }
+
+.pr-grid { margin-top: 10px; border: 1.5px solid var(--pr-ink); border-radius: 8px; padding: 8px 10px; break-inside: avoid; page-break-inside: avoid; }
+.pr-grid-title { font-weight: 700; font-size: 12px; margin-bottom: 6px; }
+.pr-grid-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; }
+.pr-grid-cell { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.pr-grid-cell b { width: 20px; text-align: right; }
+.pr-bubble { width: 19px; height: 19px; border: 1.3px solid var(--pr-ink); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; }
+.pr-grid-cell .pr-line { width: 100px; }
+
+.pr-foot { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--pr-line); font-size: 10px; color: var(--pr-muted); text-align: center; }
+
+/* ---- Cevap anahtarı ---- */
+.pr-key-head { border-bottom: 2px solid var(--pr-ink); padding-bottom: 8px; margin-bottom: 12px; }
+.pr-key-head h2 { margin: 2px 0 0; font-size: 17px; }
+.pr-key-block { margin-bottom: 14px; break-inside: avoid; }
+.pr-key-block h3 { margin: 0 0 6px; font-size: 14px; }
+.pr-key { border-collapse: collapse; width: 100%; font-size: 12px; }
+.pr-key th, .pr-key td { border: 1px solid var(--pr-line); padding: 3px 8px; text-align: left; }
+.pr-key th { background: #F3F4F6; }
+.pr-key-ans { font-weight: 800; font-size: 13px; text-align: center !important; }
+.pr-key-compact { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.pr-key-row { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 0; border-bottom: 1px solid var(--pr-line); break-inside: avoid; }
+.pr-key-row b { min-width: 150px; }
+
+@media (max-width: 760px) {
+  .pr-actions { margin-left: 0; width: 100%; justify-content: space-between; }
+  .pr-sheet { padding: 6mm; min-height: 0; }
+  body[data-cols="2"] .pr-questions { column-count: 1; }
+  .pr-student { flex-direction: column; gap: 8px; }
+  .pr-line { width: 160px; }
+}
+
+/* ---- Baskı ---- */
+@page { size: A4; margin: 11mm; }
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+  #pr-root { padding: 0; display: block; }
+  .pr-sheet { width: auto; min-height: 0; padding: 0; box-shadow: none; display: block; break-after: page; page-break-after: always; }
+  .pr-sheet:last-child { break-after: auto; page-break-after: auto; }
+  body[data-cols="2"] .pr-questions { column-count: 2; }
+  .pr-student { flex-direction: row; }
+  .pr-q-no, .pr-key th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

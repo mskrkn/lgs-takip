@@ -11066,6 +11066,86 @@ def api_teacher_assignment_results(assignment_id):
     })
 
 
+@app.route("/api/teacher/assignments/<int:assignment_id>/print")
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.view")
+def api_teacher_assignment_print(assignment_id):
+    """Yazdırma / PDF sayfası (odev-yazdir.html) için ödevin tamamı: okul adı
+    ve logosu, sorular (görsel, kod, zorluk, kazanım) ve doğru cevaplar.
+    Paylaşımlı ödevde tek set ("shared"), akıllı ödevde öğrenci başına set
+    ("students"). A/B kitapçık karıştırması sayfada yapılır."""
+    db = get_db()
+    org_id = _effective_org_id(db)
+    if org_id is None:
+        return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+    a = db.execute("SELECT * FROM assignments WHERE id = ? AND organization_id = ?", (assignment_id, org_id)).fetchone()
+    if not a:
+        return jsonify({"error": "Ödev bulunamadı."}), 404
+    if session.get("role") == "teacher" and a["teacher_id"] != session["user_id"]:
+        return jsonify({"error": "Bu ödeve erişim yetkiniz yok."}), 403
+
+    org = db.execute("SELECT name, short_name, logo_url FROM organizations WHERE id = ?", (org_id,)).fetchone()
+    teacher = db.execute("SELECT display_name FROM users WHERE id = ?", (a["teacher_id"],)).fetchone()
+    rows = db.execute(
+        "SELECT aq.student_id, aq.question_bank_id, aq.soru_kaynagi, aq.drive_soru_referans_id, "
+        "qb.display_code, qb.question_text, qb.correct_answer, qb.question_type "
+        "FROM assignment_questions aq LEFT JOIN question_bank qb ON qb.id = aq.question_bank_id "
+        "WHERE aq.assignment_id = ? ORDER BY aq.order_index, aq.id",
+        (assignment_id,),
+    ).fetchall()
+    pool = {q["value"]: q for q in _teacher_question_pool(db, org_id)}
+    drive_lookup = {d["soru_id"]: d for d in soru_havuzu_drive.get_all_questions()}
+
+    def _q(r):
+        if r["soru_kaynagi"] == "drive_havuzu":
+            value = f"drive:{r['drive_soru_referans_id']}"
+            d = drive_lookup.get(r["drive_soru_referans_id"]) or {}
+            dogru, kod, tur = d.get("dogru_cevap"), d.get("display_id"), d.get("soru_turu")
+            text = None
+        else:
+            value = f"native:{r['question_bank_id']}"
+            dogru, kod, tur, text = r["correct_answer"], r["display_code"], r["question_type"], r["question_text"]
+        p = pool.get(value) or {}
+        harf = _CEVAP_HARF_RE.match((dogru or "").strip())
+        return {
+            "value": value, "displayCode": p.get("displayCode") or kod or value,
+            "imageUrl": p.get("imageUrl"), "questionText": p.get("questionText") or text,
+            "difficulty": p.get("difficulty"), "kazanimKodu": p.get("kazanimKodu"), "kazanimAdi": p.get("kazanimAdi"),
+            "topicName": p.get("topicName"),
+            "correct": harf.group(1).upper() if harf else ((dogru or "").strip() or None),
+            "multipleChoice": bool(harf) or "coktan" in (tur or "").lower(),
+            "available": bool(p),
+        }
+
+    shared = [_q(r) for r in rows if r["student_id"] is None]
+    personal = {}
+    for r in rows:
+        if r["student_id"] is not None:
+            personal.setdefault(r["student_id"], []).append(_q(r))
+    students = None
+    if personal:
+        students = []
+        for s in db.execute(
+            "SELECT id, first_name, last_name, school_number FROM students "
+            "WHERE organization_id = ? AND class_name = ? ORDER BY first_name, last_name",
+            (org_id, a["class_name"]),
+        ).fetchall():
+            if s["id"] in personal:
+                students.append({"id": s["id"], "name": f"{s['first_name']} {s['last_name']}",
+                                 "schoolNumber": s["school_number"], "questions": shared + personal[s["id"]]})
+    return jsonify({
+        "assignment": {
+            "id": a["id"], "title": a["title"], "className": a["class_name"], "description": a["description"],
+            "dueDate": a["due_date"], "createdAt": a["created_at"], "mode": a["assignment_type"] or "manual",
+            "status": a["status"],
+        },
+        "school": {"name": (org["name"] if org else "") or "", "shortName": org["short_name"] if org else None,
+                   "logoUrl": org["logo_url"] if org else None},
+        "teacherName": teacher["display_name"] if teacher else None,
+        "shared": None if students is not None else shared,
+        "students": students,
+    })
+
+
 @app.route("/api/teacher/assignments/<int:assignment_id>/cancel", methods=["POST"])
 @login_required(role=("teacher", "admin", "super_admin"), permission="assignments.cancel")
 def api_teacher_cancel_assignment(assignment_id):
