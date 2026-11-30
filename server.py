@@ -11146,6 +11146,140 @@ def api_teacher_assignment_print(assignment_id):
     })
 
 
+@app.route("/api/teacher/assignments/<int:assignment_id>/answers", methods=["POST"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.view_results")
+def api_teacher_enter_answers(assignment_id):
+    """Kâğıtta çözülen ödevin cevaplarını öğretmen girer (hızlı cevap tablosu).
+    Gövde: {"entries": [{"studentId", "value": "native:ID"|"drive:REF", "answer": "B"|""}]}.
+    Boş cevap kaydı siler. Öğretmen, öğrencinin ekrandan verdiği cevabı da
+    düzeltebilir (öğrenci kilidi öğretmeni bağlamaz). Doğru/yanlış, öğrenci
+    gönderimiyle aynı kuralla (_cevap_esit) hesaplanır."""
+    db = get_db()
+    org_id = _effective_org_id(db)
+    if org_id is None:
+        return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+    a = db.execute("SELECT * FROM assignments WHERE id = ? AND organization_id = ?", (assignment_id, org_id)).fetchone()
+    if not a:
+        return jsonify({"error": "Ödev bulunamadı."}), 404
+    if session.get("role") == "teacher" and a["teacher_id"] != session["user_id"]:
+        return jsonify({"error": "Bu ödeve erişim yetkiniz yok."}), 403
+    entries = (request.get_json(silent=True) or {}).get("entries")
+    if not isinstance(entries, list) or not entries:
+        return jsonify({"error": "Kaydedilecek cevap yok."}), 400
+    if len(entries) > 5000:
+        return jsonify({"error": "Tek seferde en fazla 5000 cevap kaydedilebilir."}), 400
+
+    students = {r["id"] for r in db.execute(
+        "SELECT id FROM students WHERE organization_id = ? AND class_name = ?", (org_id, a["class_name"]),
+    ).fetchall()}
+
+    def _val(r):
+        if r["soru_kaynagi"] == "drive_havuzu":
+            return f"drive:{r['drive_soru_referans_id']}"
+        return f"native:{r['question_bank_id']}"
+
+    shared, personal = set(), {}
+    for r in db.execute(
+        "SELECT student_id, question_bank_id, soru_kaynagi, drive_soru_referans_id FROM assignment_questions "
+        "WHERE assignment_id = ?", (assignment_id,),
+    ).fetchall():
+        if r["student_id"] is None:
+            shared.add(_val(r))
+        else:
+            personal.setdefault(r["student_id"], set()).add(_val(r))
+    existing = {}
+    for r in db.execute(
+        "SELECT student_id, question_bank_id, soru_kaynagi, drive_soru_referans_id, answer FROM assignment_submissions "
+        "WHERE assignment_id = ?", (assignment_id,),
+    ).fetchall():
+        existing[(r["student_id"], _val(r))] = r["answer"]
+
+    drive_lookup = None
+    native_correct = {}
+    now = datetime.now().isoformat()
+    saved = cleared = skipped = 0
+    for e in entries:
+        try:
+            sid = int(e.get("studentId"))
+        except (TypeError, ValueError, AttributeError):
+            skipped += 1
+            continue
+        value = str(e.get("value") or "")
+        if sid not in students or value not in (shared | personal.get(sid, set())):
+            skipped += 1
+            continue
+        answer = str(e.get("answer") or "").strip()[:50]
+        kind, _, ref = value.partition(":")
+        if not answer:
+            if (sid, value) in existing:
+                if kind == "drive":
+                    db.execute("DELETE FROM assignment_submissions WHERE assignment_id=? AND student_id=? "
+                               "AND soru_kaynagi='drive_havuzu' AND drive_soru_referans_id=?", (assignment_id, sid, ref))
+                else:
+                    db.execute("DELETE FROM assignment_submissions WHERE assignment_id=? AND student_id=? "
+                               "AND soru_kaynagi='native_db' AND question_bank_id=?", (assignment_id, sid, int(ref)))
+                cleared += 1
+            continue
+        if existing.get((sid, value)) == answer:
+            continue  # değişmedi
+        if kind == "drive":
+            if drive_lookup is None:
+                drive_lookup = {d["soru_id"]: d for d in soru_havuzu_drive.get_all_questions()}
+            correct = ((drive_lookup.get(ref) or {}).get("dogru_cevap") or "").strip()
+            db.execute(
+                "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, "
+                "soru_kaynagi, drive_soru_referans_id, answer, is_correct, submitted_at) "
+                "VALUES (?,?,NULL,'drive_havuzu',?,?,?,?) "
+                "ON CONFLICT(assignment_id, student_id, drive_soru_referans_id) WHERE soru_kaynagi='drive_havuzu' "
+                "DO UPDATE SET answer=excluded.answer, is_correct=excluded.is_correct, submitted_at=excluded.submitted_at",
+                (assignment_id, sid, ref, answer, 1 if _cevap_esit(answer, correct) else 0, now),
+            )
+        else:
+            qid = int(ref)
+            if qid not in native_correct:
+                row = db.execute("SELECT correct_answer FROM question_bank WHERE id = ?", (qid,)).fetchone()
+                native_correct[qid] = (row["correct_answer"] or "").strip() if row else ""
+            correct = native_correct[qid]
+            ok = bool(correct) and _cevap_esit(answer, correct)
+            db.execute(
+                "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, answer, "
+                "is_correct, submitted_at) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(assignment_id, student_id, question_bank_id) WHERE soru_kaynagi='native_db' DO UPDATE SET "
+                "answer=excluded.answer, is_correct=excluded.is_correct, submitted_at=excluded.submitted_at",
+                (assignment_id, sid, qid, answer, 1 if ok else 0, now),
+            )
+            _record_attempt(db, sid, qid, assignment_id=assignment_id, answer=answer,
+                            is_correct=ok if correct else None)
+        saved += 1
+    db.commit()
+    log_audit(db, "ASSIGNMENT_ANSWERS_ENTERED", resource_type="assignment", resource_id=assignment_id)
+    return jsonify({"ok": True, "saved": saved, "cleared": cleared, "skipped": skipped})
+
+
+@app.route("/api/teacher/assignments/<int:assignment_id>/qr.svg")
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.view")
+def api_teacher_assignment_qr(assignment_id):
+    """Kâğıttaki QR: öğrenci telefonla okutunca ödev kendi hesabında açılır
+    ve cevaplarını oradan girer (öğretmen elle girmez)."""
+    import qrcode
+    import qrcode.image.svg
+    db = get_db()
+    org_id = _effective_org_id(db)
+    a = db.execute("SELECT id, teacher_id FROM assignments WHERE id = ? AND organization_id = ?",
+                   (assignment_id, org_id)).fetchone()
+    if not a:
+        return ("Bulunamadı.", 404)
+    if session.get("role") == "teacher" and a["teacher_id"] != session["user_id"]:
+        return ("Yetkisiz.", 403)
+    url = f"{_external_base_url()}/ogrenci.html?odev={assignment_id}"
+    img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=1, box_size=10)
+    buf = io.BytesIO()
+    img.save(buf)
+    resp = app.response_class(buf.getvalue(), mimetype="image/svg+xml")
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
 @app.route("/api/teacher/assignments/<int:assignment_id>/cancel", methods=["POST"])
 @login_required(role=("teacher", "admin", "super_admin"), permission="assignments.cancel")
 def api_teacher_cancel_assignment(assignment_id):

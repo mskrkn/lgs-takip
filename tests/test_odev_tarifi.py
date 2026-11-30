@@ -275,5 +275,48 @@ class TarifUcTestleri(unittest.TestCase):
         self.assertEqual(self.server.app.test_client().get("/odev-yazdir.html").status_code, 200)
 
 
+    def test_kagittan_cevap_girisi(self):
+        cl = self.ogretmen()
+        r = cl.post("/api/teacher/assignments", json={
+            "mode": "manual", "className": "7-A", "title": "Kâğıttan sonuç",
+            "questionValues": ["drive:k1-kolay-0", "drive:k1-orta-0"],
+        })
+        aid = r.get_json()["id"]
+        url = f"/api/teacher/assignments/{aid}/answers"
+        r = cl.post(url, json={"entries": [
+            {"studentId": 201, "value": "drive:k1-kolay-0", "answer": "A"},
+            {"studentId": 201, "value": "drive:k1-orta-0", "answer": "c"},
+            {"studentId": 202, "value": "drive:k1-kolay-0", "answer": "B"},
+            {"studentId": 999, "value": "drive:k1-kolay-0", "answer": "A"},   # sınıfta yok
+            {"studentId": 202, "value": "drive:k2-kolay-0", "answer": "A"},   # ödevde yok
+        ]})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual((r.get_json()["saved"], r.get_json()["skipped"]), (3, 2))
+
+        def sonuc():
+            d = cl.get(f"/api/teacher/assignments/{aid}/results").get_json()
+            return {s["studentId"]: (s["submitted"], s["correctCount"]) for s in d["students"]}
+        self.assertEqual(sonuc(), {201: (True, 1), 202: (True, 0)})
+
+        # düzelt + sil; değişmeyen cevap tekrar sayılmaz
+        r = cl.post(url, json={"entries": [
+            {"studentId": 202, "value": "drive:k1-kolay-0", "answer": "A"},
+            {"studentId": 201, "value": "drive:k1-orta-0", "answer": ""},
+            {"studentId": 201, "value": "drive:k1-kolay-0", "answer": "A"},
+        ]}).get_json()
+        self.assertEqual((r["saved"], r["cleared"]), (1, 1))
+        self.assertEqual(sonuc(), {201: (True, 1), 202: (True, 1)})
+
+        self.assertEqual(cl.post(url, json={"entries": []}).status_code, 400)
+        self.assertEqual(cl.post("/api/teacher/assignments/999999/answers",
+                                 json={"entries": [{"studentId": 201}]}).status_code, 404)
+
+        q = cl.get(f"/api/teacher/assignments/{aid}/qr.svg")
+        self.assertEqual(q.status_code, 200)
+        self.assertEqual(q.mimetype, "image/svg+xml")
+        self.assertIn(b"<svg", q.data[:300])
+        self.assertEqual(self.server.app.test_client().get(f"/api/teacher/assignments/{aid}/qr.svg").status_code, 401)
+
+
 if __name__ == "__main__":
     unittest.main()
