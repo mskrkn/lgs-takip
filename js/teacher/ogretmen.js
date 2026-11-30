@@ -1247,10 +1247,71 @@
           <div class="mt-2">
             <label class="form-label">Atama Modu</label>
             <select id="assignment-mode" class="form-control" onchange="onAssignmentModeChange()">
-              <option value="manual">📝 Manuel — Soru havuzundan kendim seçeceğim</option>
-              <option value="auto">🎯 Otomatik — Ders ve konuya göre sistem seçsin (tüm sınıfa aynı)</option>
-              <option value="smart">🧠 Akıllı — Her öğrenciye kendi zayıf kazanımına göre kişiselleştirilmiş</option>
+              <option value="manual">📝 Manuel — Soruları kendim seçeceğim (liste tarife göre süzülür)</option>
+              <option value="auto">🎯 Otomatik — Sistem tarifi doldursun (tüm sınıfa aynı sorular)</option>
+              <option value="smart">🧠 Akıllı — Tarif her öğrenciye ayrı uygulanır (kendi zayıf kazanımlarına göre)</option>
             </select>
+          </div>
+
+          <div id="assignment-recipe" class="qb-recipe mt-2">
+            <div class="qb-recipe-head">
+              <div>
+                <b>🧾 Ödev Tarifi</b>
+                <span class="text-muted">Konu/kazanım ve zorluk dağılımını seçin. Soru listesi ve otomatik seçim buna uyar.</span>
+              </div>
+              <div class="qb-recipe-saved">
+                <select id="rc-saved" class="form-control" onchange="applySavedRecipe()" title="Kayıtlı tarifler"><option value="">Kayıtlı tarifler…</option></select>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="saveCurrentRecipe()" title="Bu tarifi adla kaydet">💾 Kaydet</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="rc-saved-del" onclick="deleteSavedRecipe()" title="Seçili kayıtlı tarifi sil" disabled>🗑</button>
+              </div>
+            </div>
+            <div class="qb-recipe-grid">
+              <div>
+                <label class="form-label">Ders</label>
+                <select id="rc-subject" class="form-control" onchange="onRecipeSubjectChange()"></select>
+                <div class="qb-recipe-scope-label">
+                  <span class="form-label" style="margin:0">Konu ve kazanımlar</span>
+                  <span id="rc-scope-summary" class="text-muted"></span>
+                </div>
+                <div class="qb-recipe-scope-tools">
+                  <input type="search" id="rc-scope-search" class="form-control" placeholder="Konu ya da kazanım ara…" oninput="filterRecipeScope()">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="clearRecipeScope()">Temizle</button>
+                </div>
+                <div id="rc-scope" class="qb-recipe-scope"></div>
+              </div>
+              <div>
+                <label class="form-label">Kaç soru, hangi zorlukta?</label>
+                <div class="qb-ai-count-row">
+                  <label class="qb-ai-count qb-diff-kolay">Kolay <input type="number" id="rc-cnt-kolay" class="form-control" min="0" max="50" value="4" oninput="updateRecipeInfo()"></label>
+                  <label class="qb-ai-count qb-diff-orta">Orta <input type="number" id="rc-cnt-orta" class="form-control" min="0" max="50" value="4" oninput="updateRecipeInfo()"></label>
+                  <label class="qb-ai-count qb-diff-zor">Zor <input type="number" id="rc-cnt-zor" class="form-control" min="0" max="50" value="2" oninput="updateRecipeInfo()"></label>
+                  <span class="qb-ai-total">= <b id="rc-total">10</b> soru</span>
+                </div>
+                <div class="qb-recipe-presets">
+                  <span class="text-muted">Hazır:</span>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="setRecipeMix(4,4,2)">Dengeli 4-4-2</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="setRecipeMix(5,4,1)">Kolay ağırlıklı 5-4-1</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="setRecipeMix(2,5,3)">Sınav provası 2-5-3</button>
+                </div>
+                <div id="rc-availability" class="qb-recipe-avail"></div>
+                <label class="form-label" style="margin-top:10px">Sorular kazanımlara nasıl yayılsın?</label>
+                <select id="rc-spread" class="form-control" onchange="updateRecipeInfo()">
+                  <option value="zayif">Önce zayıf kazanımlar</option>
+                  <option value="esit">Kazanımlara eşit</option>
+                  <option value="havuz">Rastgele (havuz oranında)</option>
+                </select>
+                <div class="qb-ai-opts">
+                  <label><input type="checkbox" id="rc-fill" checked onchange="updateRecipeInfo()"> Bir zorlukta soru yetmezse yakın zorluktan tamamla</label>
+                  <label><input type="checkbox" id="rc-skip-used" checked> Bu şubeye daha önce verilen soruları kullanma</label>
+                  <label><input type="checkbox" id="rc-unknown" onchange="onRecipeUnknownChange()"> Sınıf düzeyi girilmemiş soruları da kullan</label>
+                </div>
+              </div>
+            </div>
+            <div id="rc-manual-actions" class="qb-recipe-actions">
+              <button type="button" class="btn btn-primary btn-sm" onclick="runAiAssignment(this)">🤖 Tarife göre otomatik doldur</button>
+              <span class="text-muted" style="font-size:12.5px">Seçimi sistem yapar; zayıf kazanımdan ya da başka zorluktan gelen soruları işaretler. Önizlemede değiştirebilirsiniz.</span>
+              <span id="ai-status" class="text-muted" style="font-size:12.5px"></span>
+            </div>
           </div>
 
           <div id="assignment-manual-fields" class="mt-2">
@@ -1259,48 +1320,14 @@
                 <span class="form-label" style="margin:0">Soru Havuzu</span>
                 <span id="qb-visible-count" class="text-muted"></span>
                 <span class="qb-selected-pill"><b id="qb-selected-count">0</b> seçili</span>
+                <span id="qb-quota" class="qb-quota"></span>
               </div>
               <div class="qb-toolbar-actions">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="clearAssignmentSelection()">Seçimi temizle</button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="toggleAiAssignmentPanel()">🤖 AI ile Hazırla</button>
-              </div>
-            </div>
-            <div id="assignment-ai-panel" class="qb-ai-panel" style="display:none">
-              <div class="qb-ai-head">
-                <b>🤖 AI ile Hazırla</b>
-                <span class="text-muted">Onaylı havuzdan, istediğiniz zorluk dağılımıyla seçer. Yeni soru yazmaz; sonuç önizlemede açılır.</span>
-              </div>
-              <div class="qb-ai-grid">
-                <div>
-                  <label class="form-label">Ders</label>
-                  <select id="ai-subject" class="form-control" onchange="onAiSubjectChange()"></select>
-                </div>
-                <div>
-                  <label class="form-label">Konu (opsiyonel)</label>
-                  <select id="ai-topic" class="form-control" onchange="updateAiPoolInfo()"><option value="">Fark etmez</option></select>
-                </div>
-                <div class="qb-ai-counts">
-                  <label class="form-label">Kaç soru, hangi zorlukta?</label>
-                  <div class="qb-ai-count-row">
-                    <label class="qb-ai-count qb-diff-kolay">Kolay <input type="number" id="ai-cnt-kolay" class="form-control" min="0" max="50" value="3" oninput="updateAiTotal()"></label>
-                    <label class="qb-ai-count qb-diff-orta">Orta <input type="number" id="ai-cnt-orta" class="form-control" min="0" max="50" value="4" oninput="updateAiTotal()"></label>
-                    <label class="qb-ai-count qb-diff-zor">Zor <input type="number" id="ai-cnt-zor" class="form-control" min="0" max="50" value="3" oninput="updateAiTotal()"></label>
-                    <span class="qb-ai-total">= <b id="ai-total">10</b> soru</span>
-                  </div>
-                </div>
-              </div>
-              <div id="ai-pool-info" class="qb-ai-pool"></div>
-              <div class="qb-ai-opts">
-                <label><input type="checkbox" id="ai-weak" checked> Şubenin denemelerde zayıf kaldığı kazanımlara öncelik ver</label>
-                <label><input type="checkbox" id="ai-skip-used" checked> Bu şubeye daha önce verilen soruları kullanma</label>
-                <label><input type="checkbox" id="ai-unknown"> Sınıf düzeyi girilmemiş soruları da kullan</label>
-              </div>
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                <button type="button" class="btn btn-primary btn-sm" onclick="runAiAssignment(this)">✨ Soruları Hazırla ve Önizle</button>
-                <span id="ai-status" class="text-muted" style="font-size:12.5px"></span>
               </div>
             </div>
             <div class="qb-filters">
+              <label class="qb-check" title="Kapalıyken tarif dışındaki sorular da listelenir"><input type="checkbox" id="qb-filter-recipe" checked onchange="filterQuestionPicker()"> Tarife göre süz</label>
               <select id="qb-filter-grade" class="form-control" onchange="filterQuestionPicker()" title="Sınıf düzeyi - şube seçilince otomatik ayarlanır"><option value="">Tüm Sınıflar</option></select>
               <select id="qb-filter-subject" class="form-control" onchange="filterQuestionPicker()"><option value="">Tüm Dersler</option></select>
               <select id="qb-filter-diff" class="form-control" onchange="filterQuestionPicker()">
@@ -1316,43 +1343,8 @@
             <div id="assignment-ai-note" class="text-muted" style="margin-top:6px;font-size:12px"></div>
           </div>
 
-          <div id="assignment-auto-fields" class="mt-2" style="display:none">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));gap:14px">
-              <div>
-                <label class="form-label">Ders</label>
-                <select id="assignment-auto-subject" class="form-control" onchange="onAssignmentAutoSubjectChange()"></select>
-              </div>
-              <div>
-                <label class="form-label">Konu (opsiyonel)</label>
-                <select id="assignment-auto-topic" class="form-control"><option value="">Fark etmez</option></select>
-              </div>
-              <div>
-                <label class="form-label">Zorluk (opsiyonel)</label>
-                <select id="assignment-auto-difficulty" class="form-control">
-                  <option value="">Fark etmez</option>
-                  <option value="kolay">Kolay</option><option value="orta">Orta</option><option value="zor">Zor</option>
-                </select>
-              </div>
-              <div>
-                <label class="form-label">Soru Sayısı</label>
-                <input type="number" id="assignment-auto-count" class="form-control" min="1" value="10">
-              </div>
-            </div>
-          </div>
-
-          <div id="assignment-smart-fields" class="mt-2" style="display:none">
-            <p class="text-muted" style="font-size:12.5px">Her öğrenciye, o dersteki en zayıf becerisine göre kişiye özel sorular atanır.</p>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));gap:14px">
-              <div>
-                <label class="form-label">Ders</label>
-                <select id="assignment-smart-subject" class="form-control"></select>
-              </div>
-              <div>
-                <label class="form-label">Soru Sayısı (öğrenci başına)</label>
-                <input type="number" id="assignment-smart-count" class="form-control" min="1" value="5">
-              </div>
-            </div>
-          </div>
+          <p id="assignment-auto-fields" class="text-muted mt-2" style="display:none;font-size:12.5px">🎯 "Önizle ve Yayınla"ya bastığınızda sistem tarifi havuzdan rastgele doldurur; tüm sınıf aynı soruları görür. Önizlemede soruları değiştirebilirsiniz.</p>
+          <p id="assignment-smart-fields" class="text-muted mt-2" style="display:none;font-size:12.5px">🧠 Tarif her öğrenciye ayrı uygulanır: önce öğrencinin ödevlerde yanlış yaptığı kazanımlar, yoksa şubenin denemelerdeki zayıf kazanımları öne alınır. Herkesin seti farklıdır.</p>
 
           <div style="display:flex;align-items:center;gap:12px;margin-top:14px">
             <button type="button" class="btn btn-primary" onclick="openAssignmentPreview()">👁️ Önizle ve Yayınla</button>
@@ -1370,6 +1362,8 @@
       `;
 
       await loadQuestionPicker();
+      await loadSavedRecipes();
+      onAssignmentModeChange();
 
       if (pendingAssignmentPreset) {
         const p = pendingAssignmentPreset;
@@ -1383,25 +1377,24 @@
         const modeSel = document.getElementById('assignment-mode');
         if (modeSel) {
           modeSel.value = 'auto';
-          await populateAssignmentSubjectSelects();
-          onAssignmentModeChange();
-          const autoSub = document.getElementById('assignment-auto-subject');
-          if (autoSub) {
-            if (p.subjectId && [...autoSub.options].some(o => Number(o.value) === p.subjectId)) {
-              autoSub.value = String(p.subjectId);
-            } else if (p.subjectKey) {
-              const disp = subjectName(p.subjectKey).toLocaleLowerCase('tr');
-              const opt = [...autoSub.options].find(o => o.textContent.toLocaleLowerCase('tr').includes(disp.slice(0, 4)));
-              if (opt) autoSub.value = opt.value;
-            }
-            onAssignmentAutoSubjectChange();
-            const autoTopic = document.getElementById('assignment-auto-topic');
-            if (autoTopic && p.kazanim) {
-              const q = p.kazanim.toLocaleLowerCase('tr').slice(0, 12);
-              const tOpt = [...autoTopic.options].find(o => o.textContent.toLocaleLowerCase('tr').includes(q));
-              if (tOpt) autoTopic.value = tOpt.value;
-            }
+          onAssignmentClassChange();
+          const subjSel = document.getElementById('rc-subject');
+          if (subjSel) {
+            const disp = (p.subjectKey ? subjectName(p.subjectKey) : '').toLocaleLowerCase('tr');
+            const opt = disp && [...subjSel.options].find(o => o.textContent.toLocaleLowerCase('tr').includes(disp.slice(0, 4)));
+            if (opt) { subjSel.value = opt.value; onRecipeSubjectChange(); }
           }
+          if (p.kazanim) {
+            // Uyarıdaki kazanım ("M.7.1.2.3 ..." ya da adı) tarifte işaretlenir.
+            const key = p.kazanim.toLocaleLowerCase('tr');
+            const kodu = key.split(/\s|-/)[0];
+            rcScopeTopics.forEach(t => t.kazanimlar.forEach(k => {
+              const kk = k.kod.toLocaleLowerCase('tr');
+              if (kk === kodu || (k.ad && key.includes(k.ad.toLocaleLowerCase('tr').slice(0, 20)))) rcState.kaz.add(k.kod);
+            }));
+            renderRecipeScope();
+          }
+          onAssignmentModeChange();
         }
         const card = document.getElementById('new-assignment-card');
         if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1472,30 +1465,333 @@
       document.getElementById('assignment-manual-fields').style.display = mode === 'manual' ? '' : 'none';
       document.getElementById('assignment-auto-fields').style.display = mode === 'auto' ? '' : 'none';
       document.getElementById('assignment-smart-fields').style.display = mode === 'smart' ? '' : 'none';
-      if (mode === 'auto' || mode === 'smart') populateAssignmentSubjectSelects();
+      const act = document.getElementById('rc-manual-actions');
+      if (act) act.style.display = mode === 'manual' ? '' : 'none';
+      updateRecipeInfo();
     }
 
-    // Ders (ve otomatik modda konu) seçeneklerini onaylanmış soru havuzu
-    // önbelleğinden (approvedQuestionsCache) türetir - ayrı bir uç GEREKMEZ.
-    async function populateAssignmentSubjectSelects() {
-      if (!approvedQuestionsCache) {
-        approvedQuestionsCache = await fetch('/api/teacher/question-bank/approved').then(r => r.json());
+    // ---- Ödev tarifi: kapsam (konu/kazanım) + zorluk dağılımı ----
+    // Tüm modlar aynı tarifi kullanır. Kapsam havuz önbelleğinden
+    // (approvedQuestionsCache) şubenin sınıf düzeyine göre çıkarılır.
+    const rcState = { kaz: new Set() };
+    let rcScopeTopics = [];  // [{name, kazanimlar:[{kod, ad, c:{kolay,orta,zor,yok}}]}]
+    let savedRecipesCache = [];
+    let assignmentRecipeById = {};
+
+    function rcNum(id) {
+      return Math.max(0, Math.min(50, Number((document.getElementById(id) || {}).value) || 0));
+    }
+
+    function qbGradePool() {
+      const g = qbClassGrade();
+      const unknownToo = !!(document.getElementById('rc-unknown') || {}).checked;
+      return (approvedQuestionsCache || []).filter(q => !g || String(q.gradeLevel || '') === g || (!q.gradeLevel && unknownToo));
+    }
+
+    function rcSubject() {
+      return ((document.getElementById('rc-subject') || {}).value || '').trim();
+    }
+
+    // Tarifin kapsamındaki havuz soruları (daha önce verilenler hariç tutulmaz;
+    // onu sunucu bilir ve önizlemede söyler).
+    function rcScopePool() {
+      const subj = rcSubject();
+      if (!subj) return [];
+      return qbGradePool().filter(q => q.subjectName === subj && (!rcState.kaz.size || rcState.kaz.has(q.kazanimKodu || '')));
+    }
+
+    function populateAiSubjects() {
+      const sel = document.getElementById('rc-subject');
+      if (!sel || !approvedQuestionsCache) return;
+      const prev = sel.value;
+      const subs = [...new Set(qbGradePool().map(q => q.subjectName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
+      sel.innerHTML = subs.length
+        ? subs.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')
+        : '<option value="">Bu sınıf için soru yok</option>';
+      if (subs.includes(prev)) sel.value = prev;
+      onRecipeSubjectChange(subs.includes(prev));
+    }
+
+    function onRecipeSubjectChange(keepScope) {
+      if (keepScope !== true) rcState.kaz.clear();
+      const subj = rcSubject();
+      const byTopic = new Map();
+      qbGradePool().filter(q => q.subjectName === subj).forEach(q => {
+        const tName = q.topicName || 'Konu belirtilmemiş';
+        if (!byTopic.has(tName)) byTopic.set(tName, new Map());
+        const kod = q.kazanimKodu || '';
+        if (!kod) return;
+        const kmap = byTopic.get(tName);
+        if (!kmap.has(kod)) kmap.set(kod, { kod, ad: q.kazanimAdi || '', c: { kolay: 0, orta: 0, zor: 0, yok: 0 } });
+        kmap.get(kod).c[q.difficulty || 'yok']++;
+      });
+      rcScopeTopics = [...byTopic.entries()]
+        .map(([name, kmap]) => ({ name, kazanimlar: [...kmap.values()].sort((a, b) => a.kod.localeCompare(b.kod, 'tr', { numeric: true })) }))
+        .filter(t => t.kazanimlar.length)
+        .sort((a, b) => (a.kazanimlar[0].kod).localeCompare(b.kazanimlar[0].kod, 'tr', { numeric: true }));
+      const known = new Set(rcScopeTopics.flatMap(t => t.kazanimlar.map(k => k.kod)));
+      [...rcState.kaz].forEach(k => { if (!known.has(k)) rcState.kaz.delete(k); });
+      renderRecipeScope();
+      const subjFilter = document.getElementById('qb-filter-subject');
+      if (subjFilter && subj && [...subjFilter.options].some(o => o.value === subj)) subjFilter.value = subj;
+      updateRecipeInfo();
+    }
+
+    function onRecipeUnknownChange() {
+      populateAiSubjects();
+    }
+
+    function rcCountsHtml(c) {
+      return `<span class="qb-recipe-cnt" title="Kolay · Orta · Zor${c.yok ? ' · zorluğu belirsiz' : ''}">K${c.kolay} · O${c.orta} · Z${c.zor}${c.yok ? ` · ?${c.yok}` : ''}</span>`;
+    }
+
+    function renderRecipeScope() {
+      const box = document.getElementById('rc-scope');
+      if (!box) return;
+      if (!rcScopeTopics.length) {
+        box.innerHTML = '<p class="text-muted" style="margin:6px">Bu ders için kazanımı girilmiş soru yok.</p>';
+        return;
       }
-      const subjects = [...new Map(approvedQuestionsCache.filter(q => q.subjectId).map(q => [q.subjectId, q.subjectName])).entries()];
-      const optionsHtml = subjects.map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
-      const autoSel = document.getElementById('assignment-auto-subject');
-      const smartSel = document.getElementById('assignment-smart-subject');
-      if (autoSel && !autoSel.options.length) { autoSel.innerHTML = optionsHtml; onAssignmentAutoSubjectChange(); }
-      if (smartSel && !smartSel.options.length) smartSel.innerHTML = optionsHtml;
+      box.innerHTML = rcScopeTopics.map((t, ti) => {
+        const tc = { kolay: 0, orta: 0, zor: 0, yok: 0 };
+        t.kazanimlar.forEach(k => { for (const d in tc) tc[d] += k.c[d]; });
+        const nSel = t.kazanimlar.filter(k => rcState.kaz.has(k.kod)).length;
+        return `
+        <details class="qb-recipe-topic" data-topic="${ti}" ${nSel ? 'open' : ''}>
+          <summary>
+            <input type="checkbox" class="rc-topic-cb" data-topic="${ti}" ${nSel === t.kazanimlar.length ? 'checked' : ''} onclick="event.stopPropagation()" onchange="toggleRecipeTopic(${ti}, this.checked)">
+            <span class="qb-recipe-topic-name">${escapeHtml(t.name)}</span>
+            ${rcCountsHtml(tc)}
+          </summary>
+          ${t.kazanimlar.map(k => `
+            <label class="qb-recipe-kaz" data-search="${escapeHtml((t.name + ' ' + k.kod + ' ' + k.ad).toLocaleLowerCase('tr'))}">
+              <input type="checkbox" class="rc-kaz-cb" value="${escapeHtml(k.kod)}" ${rcState.kaz.has(k.kod) ? 'checked' : ''} onchange="toggleRecipeKaz(this)">
+              <span><b>${escapeHtml(k.kod)}</b> ${escapeHtml(k.ad)}</span>
+              ${rcCountsHtml(k.c)}
+            </label>`).join('')}
+        </details>`;
+      }).join('');
+      syncRecipeTopicBoxes();
+      filterRecipeScope();
     }
 
-    function onAssignmentAutoSubjectChange() {
-      const subjectId = Number(document.getElementById('assignment-auto-subject').value);
-      const topics = [...new Map(
-        (approvedQuestionsCache || []).filter(q => q.subjectId === subjectId && q.topicId).map(q => [q.topicId, q.topicName])
-      ).entries()];
-      document.getElementById('assignment-auto-topic').innerHTML =
-        '<option value="">Fark etmez</option>' + topics.map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
+    function syncRecipeTopicBoxes() {
+      document.querySelectorAll('.rc-topic-cb').forEach(cb => {
+        const t = rcScopeTopics[Number(cb.dataset.topic)];
+        const n = t.kazanimlar.filter(k => rcState.kaz.has(k.kod)).length;
+        cb.checked = n === t.kazanimlar.length;
+        cb.indeterminate = n > 0 && n < t.kazanimlar.length;
+      });
+      const sum = document.getElementById('rc-scope-summary');
+      if (sum) sum.textContent = rcState.kaz.size ? `${rcState.kaz.size} kazanım seçili` : '(hiçbiri seçilmezse dersin tümü)';
+    }
+
+    function toggleRecipeKaz(cb) {
+      if (cb.checked) rcState.kaz.add(cb.value); else rcState.kaz.delete(cb.value);
+      syncRecipeTopicBoxes();
+      updateRecipeInfo();
+    }
+
+    function toggleRecipeTopic(ti, on) {
+      rcScopeTopics[ti].kazanimlar.forEach(k => { if (on) rcState.kaz.add(k.kod); else rcState.kaz.delete(k.kod); });
+      document.querySelectorAll(`.qb-recipe-topic[data-topic="${ti}"] .rc-kaz-cb`).forEach(cb => { cb.checked = on; });
+      syncRecipeTopicBoxes();
+      updateRecipeInfo();
+    }
+
+    function clearRecipeScope() {
+      rcState.kaz.clear();
+      document.querySelectorAll('.rc-kaz-cb').forEach(cb => { cb.checked = false; });
+      syncRecipeTopicBoxes();
+      updateRecipeInfo();
+    }
+
+    function filterRecipeScope() {
+      const q = ((document.getElementById('rc-scope-search') || {}).value || '').trim().toLocaleLowerCase('tr');
+      document.querySelectorAll('.qb-recipe-topic').forEach(det => {
+        let any = false;
+        det.querySelectorAll('.qb-recipe-kaz').forEach(row => {
+          const vis = !q || row.dataset.search.includes(q);
+          row.style.display = vis ? '' : 'none';
+          if (vis) any = true;
+        });
+        det.style.display = any ? '' : 'none';
+        if (q && any) det.open = true;
+      });
+    }
+
+    function setRecipeMix(k, o, z) {
+      document.getElementById('rc-cnt-kolay').value = k;
+      document.getElementById('rc-cnt-orta').value = o;
+      document.getElementById('rc-cnt-zor').value = z;
+      updateRecipeInfo();
+    }
+
+    function readRecipe() {
+      const kaz = [...rcState.kaz];
+      const topics = rcScopeTopics.filter(t => t.kazanimlar.every(k => rcState.kaz.has(k.kod))).map(t => t.name);
+      return {
+        subjectName: rcSubject(),
+        topics: kaz.length ? topics : [],
+        kazanimlar: kaz,
+        counts: { kolay: rcNum('rc-cnt-kolay'), orta: rcNum('rc-cnt-orta'), zor: rcNum('rc-cnt-zor') },
+        spread: (document.getElementById('rc-spread') || {}).value || 'zayif',
+        fill: (document.getElementById('rc-fill') || {}).checked ? 'komsu' : 'yok',
+        skipUsed: !!(document.getElementById('rc-skip-used') || {}).checked,
+        includeUnknownGrade: !!(document.getElementById('rc-unknown') || {}).checked,
+      };
+    }
+
+    function applyRecipe(r) {
+      if (!r) return;
+      const unk = document.getElementById('rc-unknown');
+      if (unk) unk.checked = !!r.includeUnknownGrade;
+      const sel = document.getElementById('rc-subject');
+      populateAiSubjects();
+      if (sel && [...sel.options].some(o => o.value === r.subjectName)) sel.value = r.subjectName;
+      rcState.kaz = new Set(r.kazanimlar || []);
+      if (!rcState.kaz.size && (r.topics || []).length) {
+        // Eski tarif yalnızca konu adı taşıyorsa: o konunun kazanımları
+        onRecipeSubjectChange(true);
+        rcScopeTopics.filter(t => r.topics.includes(t.name)).forEach(t => t.kazanimlar.forEach(k => rcState.kaz.add(k.kod)));
+      }
+      onRecipeSubjectChange(true);
+      const c = r.counts || {};
+      setRecipeMix(c.kolay || 0, c.orta || 0, c.zor || 0);
+      const sp = document.getElementById('rc-spread');
+      if (sp && r.spread) sp.value = r.spread;
+      const fill = document.getElementById('rc-fill');
+      if (fill) fill.checked = r.fill !== 'yok';
+      const su = document.getElementById('rc-skip-used');
+      if (su) su.checked = r.skipUsed !== false;
+      updateRecipeInfo();
+    }
+
+    // Toplam, kapsamdaki uygunluk ("Zor: 2 istendi, 1 var") ve manuel moddaki kota.
+    function updateRecipeInfo() {
+      const want = { kolay: rcNum('rc-cnt-kolay'), orta: rcNum('rc-cnt-orta'), zor: rcNum('rc-cnt-zor') };
+      const total = want.kolay + want.orta + want.zor;
+      const totEl = document.getElementById('rc-total');
+      if (totEl) totEl.textContent = String(total);
+      const box = document.getElementById('rc-availability');
+      if (box) {
+        const pool = rcScopePool();
+        const have = { kolay: 0, orta: 0, zor: 0, yok: 0 };
+        pool.forEach(q => { have[q.difficulty || 'yok']++; });
+        if (!rcSubject()) {
+          box.innerHTML = '';
+        } else {
+          const parts = ['kolay', 'orta', 'zor'].map(d => {
+            const short = want[d] > have[d];
+            return `<span class="qb-recipe-av ${short ? 'is-short' : ''}">${qbDiffBadge(d)} ${want[d]} istendi · ${have[d]} var${short ? ' ⚠️' : ''}</span>`;
+          }).join(' ');
+          const shortBy = ['kolay', 'orta', 'zor'].reduce((s, d) => s + Math.max(0, want[d] - have[d]), 0);
+          const spare = pool.length - total;
+          const fill = !!(document.getElementById('rc-fill') || {}).checked;
+          let msg = '';
+          if (shortBy) {
+            msg = (fill && spare >= 0)
+              ? `Eksik ${shortBy} soru yakın zorluktan tamamlanacak.`
+              : fill ? `Kapsamda toplam ${pool.length} soru var; ${total - pool.length} soru eksik kalacak. Kapsamı genişletin ya da sayıları azaltın.`
+                : `${shortBy} soru eksik kalacak. "Yakın zorluktan tamamla"yı açabilir ya da kapsamı genişletebilirsiniz.`;
+          }
+          box.innerHTML = `<div>Kapsamda ${pool.length} soru${rcState.kaz.size ? ` (${rcState.kaz.size} kazanım)` : ''}:</div><div class="qb-recipe-av-row">${parts}</div>`
+            + (msg ? `<div class="qb-recipe-av-msg">${msg}</div>` : '')
+            + '<div class="text-muted" style="font-size:11.5px">Bu şubeye daha önce verilen sorular yayından önce ayrıca düşülür.</div>';
+        }
+      }
+      updateRecipeQuota();
+      filterQuestionPicker();
+    }
+
+    // Manuel mod: seçilen soruların zorluk dağılımı tarife göre ("Kolay 3/4").
+    // Kotası dolan zorluktaki seçilmemiş kartlar soluklaşır (seçilebilir kalır).
+    function updateRecipeQuota() {
+      const el = document.getElementById('qb-quota');
+      const mode = (document.getElementById('assignment-mode') || {}).value;
+      const want = { kolay: rcNum('rc-cnt-kolay'), orta: rcNum('rc-cnt-orta'), zor: rcNum('rc-cnt-zor') };
+      const got = { kolay: 0, orta: 0, zor: 0, yok: 0 };
+      assignmentSelection.forEach(v => { const q = qbFind(v); got[(q && q.difficulty) || 'yok']++; });
+      if (el) {
+        el.innerHTML = mode === 'manual' && (want.kolay + want.orta + want.zor)
+          ? ['kolay', 'orta', 'zor'].map(d => `<span class="qb-quota-item ${got[d] >= want[d] ? (got[d] > want[d] ? 'is-over' : 'is-full') : ''}">${QB_DIFF_LABEL[d]} ${got[d]}/${want[d]}</span>`).join('')
+          : '';
+      }
+      const full = {};
+      ['kolay', 'orta', 'zor'].forEach(d => { full[d] = mode === 'manual' && got[d] >= want[d]; });
+      const sel = new Set(assignmentSelection);
+      document.querySelectorAll('#assignment-question-picker .qb-card').forEach(card => {
+        card.classList.toggle('qb-quota-full', !!full[card.dataset.diff] && !sel.has(card.dataset.value));
+      });
+    }
+
+    // ---- Kayıtlı tarifler ----
+    async function loadSavedRecipes() {
+      try {
+        const r = await fetch('/api/teacher/assignment-recipes');
+        savedRecipesCache = r.ok ? await r.json() : [];
+      } catch (_e) {
+        savedRecipesCache = [];
+      }
+      const sel = document.getElementById('rc-saved');
+      if (sel) {
+        sel.innerHTML = '<option value="">Kayıtlı tarifler…</option>'
+          + savedRecipesCache.map(x => `<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('');
+      }
+      const del = document.getElementById('rc-saved-del');
+      if (del) del.disabled = true;
+    }
+
+    function applySavedRecipe() {
+      const sel = document.getElementById('rc-saved');
+      const del = document.getElementById('rc-saved-del');
+      const item = savedRecipesCache.find(x => String(x.id) === sel.value);
+      if (del) del.disabled = !item;
+      if (item) applyRecipe(item.recipe);
+    }
+
+    async function saveCurrentRecipe() {
+      const recipe = readRecipe();
+      if (!recipe.subjectName) { alert('Önce ders seçin.'); return; }
+      if (!(recipe.counts.kolay + recipe.counts.orta + recipe.counts.zor)) { alert('En az bir soru sayısı girin.'); return; }
+      const sel = document.getElementById('rc-saved');
+      const cur = savedRecipesCache.find(x => String(x.id) === (sel || {}).value);
+      const name = prompt('Tarif adı (örn. "6. sınıf kesirler – haftalık"):', cur ? cur.name : '');
+      if (!name || !name.trim()) return;
+      const r = await fetch('/api/teacher/assignment-recipes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), recipe }),
+      });
+      const data = await r.json();
+      if (!r.ok) { alert(data.error || 'Tarif kaydedilemedi.'); return; }
+      await loadSavedRecipes();
+      if (sel) sel.value = String(data.id);
+      const del = document.getElementById('rc-saved-del');
+      if (del) del.disabled = false;
+    }
+
+    async function deleteSavedRecipe() {
+      const sel = document.getElementById('rc-saved');
+      const item = savedRecipesCache.find(x => String(x.id) === (sel || {}).value);
+      if (!item || !confirm(`"${item.name}" tarifi silinsin mi?`)) return;
+      const r = await fetch(`/api/teacher/assignment-recipes/${item.id}`, { method: 'DELETE' });
+      if (!r.ok) { alert('Tarif silinemedi.'); return; }
+      await loadSavedRecipes();
+    }
+
+    // Yayınlanmış bir ödevin tarifiyle yeni ödev: tarif panele yüklenir.
+    function reuseAssignmentRecipe(id) {
+      const a = assignmentRecipeById[id];
+      if (!a) return;
+      const clsSel = document.getElementById('assignment-class');
+      if (clsSel && [...clsSel.options].some(o => o.value === a.className)) clsSel.value = a.className;
+      const modeSel = document.getElementById('assignment-mode');
+      if (modeSel) modeSel.value = a.mode === 'manual' ? 'auto' : a.mode;
+      onAssignmentClassChange();
+      applyRecipe(a.recipe);
+      onAssignmentModeChange();
+      const card = document.getElementById('new-assignment-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     function renderAssignmentsTable(list) {
@@ -1506,7 +1802,9 @@
           <th style="padding:8px">Tamamlanma</th><th style="padding:8px">Durum</th><th style="padding:8px"></th>
         </tr>`;
       const modeLabels = { manual: '📝 Manuel', auto: '🎯 Otomatik', smart: '🧠 Akıllı' };
+      assignmentRecipeById = {};
       list.forEach(a => {
+        if (a.recipe) assignmentRecipeById[a.id] = { recipe: a.recipe, className: a.className, mode: a.assignmentType || 'auto' };
         html += `<tr style="border-top:1px solid var(--bg-glass-border);font-size:13px">
           <td style="padding:8px">${escapeHtml(a.title)}<br><span style="color:var(--text-muted);font-size:11px">${modeLabels[a.assignmentType] || '📝 Manuel'}</span></td>
           <td style="padding:8px">${escapeHtml(a.className)}</td>
@@ -1514,6 +1812,7 @@
           <td style="padding:8px">${a.status === 'active' ? '<span style="color:#4ade80">● Aktif</span>' : '<span style="color:#fb7185">● İptal</span>'}</td>
           <td style="padding:8px;text-align:right;white-space:nowrap">
             <button class="btn btn-secondary btn-sm" onclick="viewAssignmentResults(${a.id})">📊 Sonuçlar</button>
+            ${a.recipe ? `<button class="btn btn-secondary btn-sm" title="Bu ödevin tarifiyle (konu, kazanım, zorluk) yeni ödev hazırla" onclick="reuseAssignmentRecipe(${a.id})">🔁 Aynı tarifle</button>` : ''}
             ${a.status === 'active' ? `<button class="btn btn-secondary btn-sm" onclick="cancelAssignment(${a.id})">🚫 İptal Et</button>` : ''}
           </td>
         </tr>`;
@@ -1607,7 +1906,7 @@
           const searchBlob = `${q.displayCode || ''} ${q.subjectName || ''} ${q.topicName || ''} ${q.kazanimKodu || ''} ${q.kazanimAdi || ''} ${q.questionText || ''}`.toLocaleLowerCase('tr');
           const src = q.kaynak === 'drive_havuzu' ? '<span class="qb-tag" title="Soru Merkezi havuzu">☁️ Havuz</span>' : '';
           return `
-          <div class="qb-card" data-value="${escapeHtml(value)}" data-subj="${escapeHtml(q.subjectName || '')}" data-grade="${escapeHtml(String(q.gradeLevel || ''))}" data-diff="${escapeHtml(q.difficulty || 'yok')}" data-q="${escapeHtml(searchBlob)}">
+          <div class="qb-card" data-value="${escapeHtml(value)}" data-subj="${escapeHtml(q.subjectName || '')}" data-grade="${escapeHtml(String(q.gradeLevel || ''))}" data-diff="${escapeHtml(q.difficulty || 'yok')}" data-kaz="${escapeHtml(q.kazanimKodu || '')}" data-q="${escapeHtml(searchBlob)}">
             <div class="qb-card-media" onclick="openQuestionPreview(this.closest('.qb-card').dataset.value)" title="Büyüt">${qbMedia(q, false)}</div>
             <label class="qb-card-body">
               <span class="qb-card-head">
@@ -1695,6 +1994,7 @@
     function updateSelectedQuestionCount() {
       const cntEl = document.getElementById('qb-selected-count');
       if (cntEl) cntEl.textContent = String(assignmentSelection.length);
+      updateRecipeQuota();
     }
 
     function filterQuestionPicker() {
@@ -1705,6 +2005,9 @@
       const onlySel = !!(document.getElementById('qb-filter-selected') || {}).checked;
       const q = ((document.getElementById('qb-filter-search') || {}).value || '').trim().toLocaleLowerCase('tr');
       const sel = new Set(assignmentSelection);
+      // Tarife göre süz: tarifin dersi + seçilen kazanımlar (seçilen sorular her zaman görünür).
+      const useRecipe = !!(document.getElementById('qb-filter-recipe') || {}).checked && rcSubject();
+      const rSubj = rcSubject();
       let total = 0;
       let shown = 0;
       document.querySelectorAll('#assignment-question-picker .qb-card').forEach(row => {
@@ -1714,12 +2017,15 @@
         const okDiff = !diff || row.dataset.diff === diff;
         const okQ = !q || (row.dataset.q || '').includes(q);
         const okSel = !onlySel || sel.has(row.dataset.value);
-        const vis = okSubj && okGrade && okDiff && okQ && okSel;
+        const okRecipe = !useRecipe || sel.has(row.dataset.value)
+          || (row.dataset.subj === rSubj && (!rcState.kaz.size || rcState.kaz.has(row.dataset.kaz)));
+        const vis = okSubj && okGrade && okDiff && okQ && okSel && okRecipe;
         row.style.display = vis ? '' : 'none';
         if (vis) shown++;
       });
       const cnt = document.getElementById('qb-visible-count');
       if (cnt) cnt.textContent = total ? `${shown} / ${total} soru gösteriliyor` : '';
+      updateRecipeQuota();
       const empty = document.getElementById('qb-empty');
       if (empty) {
         empty.style.display = total && !shown ? '' : 'none';
@@ -1755,100 +2061,33 @@
       closeListModal();
     }
 
-    // ---- AI ile Hazırla ----
-    function toggleAiAssignmentPanel() {
-      const p = document.getElementById('assignment-ai-panel');
-      if (!p) return;
-      p.style.display = p.style.display === 'none' ? '' : 'none';
-      if (p.style.display === '') { populateAiSubjects(); updateAiTotal(); }
-    }
-
-    function qbGradePool() {
-      const g = qbClassGrade();
-      const unknownToo = !!(document.getElementById('ai-unknown') || {}).checked;
-      return (approvedQuestionsCache || []).filter(q => !g || String(q.gradeLevel || '') === g || (!q.gradeLevel && unknownToo));
-    }
-
-    function populateAiSubjects() {
-      const sel = document.getElementById('ai-subject');
-      if (!sel || !approvedQuestionsCache) return;
-      const prev = sel.value;
-      const subs = [...new Set(qbGradePool().map(q => q.subjectName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
-      sel.innerHTML = subs.length
-        ? subs.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')
-        : '<option value="">Bu sınıf için soru yok</option>';
-      if (subs.includes(prev)) sel.value = prev;
-      onAiSubjectChange();
-    }
-
-    function onAiSubjectChange() {
-      const subj = (document.getElementById('ai-subject') || {}).value || '';
-      const topicSel = document.getElementById('ai-topic');
-      if (topicSel) {
-        const topics = [...new Set(qbGradePool().filter(q => q.subjectName === subj).map(q => q.topicName).filter(Boolean))]
-          .sort((a, b) => a.localeCompare(b, 'tr'));
-        topicSel.innerHTML = '<option value="">Fark etmez</option>' + topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
-      }
-      updateAiPoolInfo();
-    }
-
-    function updateAiPoolInfo() {
-      const box = document.getElementById('ai-pool-info');
-      if (!box) return;
-      const subj = (document.getElementById('ai-subject') || {}).value || '';
-      const topic = (document.getElementById('ai-topic') || {}).value || '';
-      const pool = qbGradePool().filter(q => q.subjectName === subj && (!topic || q.topicName === topic));
-      const c = { kolay: 0, orta: 0, zor: 0, yok: 0 };
-      pool.forEach(q => { c[q.difficulty || 'yok']++; });
-      const g = qbClassGrade();
-      box.innerHTML = subj
-        ? `Havuzda ${g ? g + '. sınıf ' : ''}${escapeHtml(subj)}${topic ? ' · ' + escapeHtml(topic) : ''}: ${qbDiffBadge('kolay')} ${c.kolay} ${qbDiffBadge('orta')} ${c.orta} ${qbDiffBadge('zor')} ${c.zor}${c.yok ? ` ${qbDiffBadge(null)} ${c.yok}` : ''}`
-        : '';
-    }
-
-    function updateAiTotal() {
-      const n = id => Math.max(0, Number((document.getElementById(id) || {}).value) || 0);
-      const el = document.getElementById('ai-total');
-      if (el) el.textContent = String(n('ai-cnt-kolay') + n('ai-cnt-orta') + n('ai-cnt-zor'));
-    }
-
+    // ---- Tarife göre otomatik doldur (manuel mod, gerekçeli) ----
     async function runAiAssignment(btn) {
       const status = document.getElementById('ai-status');
       const className = document.getElementById('assignment-class').value;
-      const subjectName = (document.getElementById('ai-subject') || {}).value || '';
-      const n = id => Math.max(0, Number((document.getElementById(id) || {}).value) || 0);
-      const counts = { kolay: n('ai-cnt-kolay'), orta: n('ai-cnt-orta'), zor: n('ai-cnt-zor') };
+      const recipe = readRecipe();
       if (!className) { status.textContent = '❌ Önce şube seçin.'; return; }
-      if (!subjectName) { status.textContent = '❌ Ders seçin.'; return; }
-      if (!(counts.kolay + counts.orta + counts.zor)) { status.textContent = '❌ En az bir soru sayısı girin.'; return; }
-      if (assignmentSelection.length && !confirm(`Şu an ${assignmentSelection.length} soru seçili. AI seçimi bunların yerine geçsin mi?`)) return;
+      if (!recipe.subjectName) { status.textContent = '❌ Ders seçin.'; return; }
+      if (!(recipe.counts.kolay + recipe.counts.orta + recipe.counts.zor)) { status.textContent = '❌ En az bir soru sayısı girin.'; return; }
+      if (assignmentSelection.length && !confirm(`Şu an ${assignmentSelection.length} soru seçili. Otomatik seçim bunların yerine geçsin mi?`)) return;
       status.textContent = 'Sorular seçiliyor…';
       if (btn) btn.disabled = true;
       try {
         const res = await fetch('/api/teacher/ai/generate-assignment', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            className, subjectName, counts,
-            topicName: (document.getElementById('ai-topic') || {}).value || null,
-            prioritizeWeak: document.getElementById('ai-weak').checked,
-            skipUsed: document.getElementById('ai-skip-used').checked,
-            includeUnknownGrade: document.getElementById('ai-unknown').checked,
-          }),
+          body: JSON.stringify({ className, recipe }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Seçim yapılamadı.');
-        if (!data.selected.length) throw new Error('Bu ayarlarla uygun soru bulunamadı. Zorluk sayılarını ya da konu seçimini değiştirin.');
+        if (!data.selected.length) throw new Error('Bu tarife uyan soru bulunamadı. Kapsamı genişletin ya da sayıları değiştirin.');
         assignmentAiReasons = {};
         data.selected.forEach(s => { assignmentAiReasons[s.value] = s.reason; });
-        // Ders filtresini seçilen derse çek ki işaretli kartlar listede görünsün.
-        const subjFilter = document.getElementById('qb-filter-subject');
-        if (subjFilter && [...subjFilter.options].some(o => o.value === subjectName)) subjFilter.value = subjectName;
         setAssignmentSelection(data.selected.map(s => s.value));
         status.textContent = '';
         document.getElementById('assignment-ai-note').textContent = '🤖 ' + data.note;
         const titleInp = document.getElementById('assignment-title');
-        if (titleInp && !titleInp.value.trim()) titleInp.value = `${subjectName} Ödevi`;
-        await openAssignmentPreview();
+        if (titleInp && !titleInp.value.trim()) titleInp.value = `${recipe.subjectName} Ödevi`;
+        await openAssignmentPreview({ note: data.note, missing: data.missing });
       } catch (err) {
         status.textContent = '❌ ' + err.message;
       } finally {
@@ -1866,28 +2105,23 @@
         dueDate: document.getElementById('assignment-due').value,
         mode,
       };
-      if (mode === 'auto') {
-        base.subjectId = Number(document.getElementById('assignment-auto-subject').value) || null;
-        base.topicId = Number(document.getElementById('assignment-auto-topic').value) || null;
-        base.difficulty = document.getElementById('assignment-auto-difficulty').value || null;
-        base.questionCount = Number(document.getElementById('assignment-auto-count').value) || 0;
-      } else if (mode === 'smart') {
-        base.subjectId = Number(document.getElementById('assignment-smart-subject').value) || null;
-        base.questionCount = Number(document.getElementById('assignment-smart-count').value) || 0;
-      }
+      const recipe = readRecipe();
+      // Tarif ödevle saklanır; otomatik/akıllı modda seçimi de o yapar.
+      if (recipe.subjectName && (recipe.counts.kolay + recipe.counts.orta + recipe.counts.zor)) base.recipe = recipe;
       return base;
     }
 
-    async function openAssignmentPreview() {
+    // aiReport: "Tarife göre otomatik doldur"dan gelen {note, missing} (manuel modda).
+    async function openAssignmentPreview(aiReport) {
       const statusEl = document.getElementById('assignment-create-status');
       const form = readAssignmentForm();
       if (!form.className) { statusEl.textContent = '❌ Şube seçin.'; return; }
       if (form.mode === 'manual') {
-        if (!assignmentSelection.length) { statusEl.textContent = '❌ En az bir soru seçin (ya da "AI ile Hazırla"yı kullanın).'; return; }
-        assignmentPreviewState = { form, shared: [...assignmentSelection], students: null };
+        if (!assignmentSelection.length) { statusEl.textContent = '❌ En az bir soru seçin (ya da "Tarife göre otomatik doldur"u kullanın).'; return; }
+        const rep = (aiReport && aiReport.note) ? { note: aiReport.note, missing: aiReport.missing || {} } : null;
+        assignmentPreviewState = { form, shared: [...assignmentSelection], students: null, report: rep };
       } else {
-        if (!form.subjectId) { statusEl.textContent = '❌ Ders seçin.'; return; }
-        if (!form.questionCount) { statusEl.textContent = '❌ Soru sayısı girin.'; return; }
+        if (!form.recipe) { statusEl.textContent = '❌ Tarifte ders ve en az bir soru sayısı olmalı.'; return; }
         statusEl.textContent = 'Sorular hazırlanıyor…';
         try {
           const res = await fetch('/api/teacher/assignments/preview', {
@@ -1895,7 +2129,15 @@
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Önizleme alınamadı.');
-          assignmentPreviewState = { form, shared: data.shared, students: data.students };
+          const rr = data.recipeReport;
+          assignmentAiReasons = {};
+          const studentMissing = {};
+          if (rr && rr.shared) rr.shared.selected.forEach(s => { assignmentAiReasons[s.value] = s.reason; });
+          if (rr && rr.students) rr.students.forEach(s => { studentMissing[s.id] = s.missing; });
+          assignmentPreviewState = {
+            form, shared: data.shared, students: data.students, studentMissing,
+            report: rr ? { note: rr.note, missing: (rr.shared && rr.shared.missing) || {} } : null,
+          };
         } catch (err) {
           statusEl.textContent = '❌ ' + err.message;
           return;
@@ -1963,8 +2205,15 @@
       document.getElementById('assign-preview-name').value = st.form.title || '';
       document.getElementById('assign-preview-status').textContent = '';
       const body = document.getElementById('assign-preview-body');
+      const rep = st.report;
+      const missTxt = m => Object.entries(m || {}).map(([d, n]) => `${n} ${QB_DIFF_LABEL[d] || d}`).join(', ');
+      const reportHtml = rep ? `
+        <div class="qb-recipe-report ${Object.keys(rep.missing || {}).length ? 'is-short' : ''}">
+          🧾 ${escapeHtml(rep.note || '')}
+          ${Object.keys(rep.missing || {}).length ? `<div><b>⚠️ Tarif tam karşılanamadı:</b> ${escapeHtml(missTxt(rep.missing))} eksik. Kapsamı genişletip yeniden önizleyebilir ya da böyle yayınlayabilirsiniz.</div>` : ''}
+        </div>` : '';
       if (st.shared) {
-        body.innerHTML = qbSummaryHtml(st.shared) + (st.shared.length ? st.shared.map((v, i) => {
+        body.innerHTML = reportHtml + qbSummaryHtml(st.shared) + (st.shared.length ? st.shared.map((v, i) => {
           const q = qbFind(v) || { displayCode: v };
           const reason = assignmentAiReasons[v];
           return `
@@ -1986,18 +2235,21 @@
         }).join('') : '<p class="text-muted">Önizlemede soru kalmadı.</p>');
       } else {
         const all = st.students.flatMap(s => s.values);
-        body.innerHTML = `<p class="text-muted" style="font-size:13px">Her öğrenciye kendi zayıf kazanımına göre farklı sorular gider. Aşağıdaki setler aynen yayınlanır.</p>`
+        body.innerHTML = reportHtml + `<p class="text-muted" style="font-size:13px">Her öğrenciye kendi zayıf kazanımına göre farklı sorular gider. Aşağıdaki setler aynen yayınlanır.</p>`
           + qbSummaryHtml(all)
-          + st.students.map(s => `
+          + st.students.map(s => {
+            const miss = missTxt((st.studentMissing || {})[s.id]);
+            return `
             <details class="qb-student-set">
-              <summary><b>${escapeHtml(s.name)}</b> · ${s.values.length} soru</summary>
+              <summary><b>${escapeHtml(s.name)}</b> · ${s.values.length} soru${miss ? ` <span class="qb-recipe-miss">⚠️ ${escapeHtml(miss)} eksik</span>` : ''}</summary>
               <div class="qb-student-grid">
                 ${s.values.map(v => {
                   const q = qbFind(v) || { displayCode: v };
                   return `<div class="qb-mini" onclick="openQuestionPreview('${escapeHtml(v)}')">${qbMedia(q, false)}<span><b>${escapeHtml(q.displayCode || v)}</b> ${qbDiffBadge(q.difficulty)}</span></div>`;
                 }).join('')}
               </div>
-            </details>`).join('');
+            </details>`;
+          }).join('');
       }
       document.getElementById('assign-preview-overlay').classList.add('active');
     }
