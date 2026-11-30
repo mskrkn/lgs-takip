@@ -733,6 +733,8 @@ body.ogretmen-kabuk .modal.qb-preview-modal { max-width: 880px; width: 96%; disp
   .qb-preview-footer { padding: 10px 12px; }
   .qb-preview-footer #assign-preview-name { flex: 1 1 100%; }
   .qb-preview-footer .btn { flex: 1 1 0; padding: 9px 8px; font-size: 13px; }
+  .qb-preview-footer .btn { flex: 1 1 40%; white-space: nowrap; }
+  .qb-preview-footer .btn-primary { flex-basis: 100%; }
 }
 /* Önizleme alttaki mobil menünün de üstünde açılır (yayın düğmesi kapanmasın). */
 #assign-preview-overlay { z-index: 1300; }
