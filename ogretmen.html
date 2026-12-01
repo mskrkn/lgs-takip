@@ -534,8 +534,16 @@
         <!-- ============ ÖĞRENCİ DETAYI & VELİ GÖRÜŞME KARNESİ ============ -->
         <section class="page-section" id="page-student-detail">
           <div class="student-detail-toolbar">
-            <button type="button" class="btn btn-secondary btn-sm" id="student-detail-back" onclick="closeStudentDetail()">← Geri</button>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-sm" id="student-detail-back" onclick="closeStudentDetail()">← Geri</button>
+              <div class="sd-nav-group tc-no-print" id="sd-prev-next-group" style="display:none">
+                <button type="button" class="btn btn-secondary btn-sm" id="sd-prev-btn" onclick="navigateRelativeStudent(-1)" title="Önceki öğrenci">‹ Önceki</button>
+                <span class="sd-nav-pos" id="sd-nav-pos"></span>
+                <button type="button" class="btn btn-secondary btn-sm" id="sd-next-btn" onclick="navigateRelativeStudent(1)" title="Sonraki öğrenci">Sonraki ›</button>
+              </div>
+            </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="copyParentSummaryForCurrentStudent()" title="Veliye göndermek için kısa özet metni panoya kopyala">📲 Veli Özeti Kopyala</button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="openQuickMessageForCurrentStudent()">✉️ Öğrenciye Mesaj</button>
               <button type="button" class="btn btn-primary btn-sm" onclick="printParentMeetingReport()" title="Veli görüşmesi için A4 özet karne yazdır / PDF kaydet">🖨️ Veli Görüşme Raporu (A4)</button>
             </div>

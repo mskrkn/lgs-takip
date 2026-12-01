@@ -817,3 +817,117 @@ body.ogretmen-kabuk .modal.qb-preview-modal { max-width: 880px; width: 96%; disp
 .ar-in.is-bad { background: rgba(239,68,68,.14); border-color: rgba(239,68,68,.45); }
 .ar-in.is-changed { background: rgba(59,130,246,.14); border-color: #3B82F6; }
 .ar-entry-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 10px; font-size: 13px; }
+
+/* ---- Öğrenci Karnesi Faz 1: Gezinme, Spotlight, Ödev, Strateji, Hata Detayı ---- */
+.sd-nav-group { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-secondary, #F8FAFC); border: 1px solid var(--tc-border, #E2E8F0); border-radius: 10px; padding: 2px 4px; }
+.sd-nav-pos { font-size: 12px; font-weight: 700; color: var(--tc-muted, #64748B); padding: 0 6px; font-variant-numeric: tabular-nums; }
+.sd-parent-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.sd-parent-pill.is-linked { background: rgba(16,185,129,.22); color: #A7F3D0; border: 1px solid rgba(52,211,153,.4); }
+.sd-parent-pill.is-missing { background: rgba(245,158,11,.22); color: #FDE68A; border: 1px solid rgba(251,191,36,.45); }
+.sd-hero-sub { font-size: 11.5px; font-weight: 700; margin-top: 2px; opacity: .92; }
+
+.sd-spotlight { background: linear-gradient(135deg, #EFF6FF 0%, #F0FDFA 100%); border: 1px solid #BFDBFE; border-left: 4px solid #0F766E; border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
+.sd-spotlight-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.sd-spotlight-title { font-size: 14.5px; font-weight: 800; color: #0B1530; display: flex; align-items: center; gap: 6px; }
+.sd-spotlight-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.sd-sp-tile { background: #fff; border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 10px; }
+.sd-sp-tile .l { font-size: 11px; color: #64748B; font-weight: 600; }
+.sd-sp-tile .v { font-size: 16px; font-weight: 800; color: #0B1530; margin-top: 2px; }
+.sd-spotlight-weak { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #CBD5E1; font-size: 12.5px; color: #334155; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sd-weak-chip { display: inline-flex; align-items: center; gap: 4px; background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; }
+
+.sd-assign-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.sd-assign-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--tc-border, #E2E8F0); border-radius: 10px; background: #F8FAFC; font-size: 13px; flex-wrap: wrap; }
+.sd-status-pill { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.sd-status-pill.is-done { background: #DCFCE7; color: #166534; }
+.sd-status-pill.is-partial { background: #FEF3C7; color: #92400E; }
+.sd-status-pill.is-pending { background: #FEE2E2; color: #991B1B; }
+.sd-corr-note { margin-top: 10px; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
+.sd-corr-note.is-good { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
+
+.sd-stab-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.sd-stab-pill.is-high { background: #DCFCE7; color: #166534; }
+.sd-stab-pill.is-mid { background: #E0F2FE; color: #075985; }
+.sd-stab-pill.is-low { background: #FEE2E2; color: #991B1B; }
+
+.sd-strategy-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; margin-top: 10px; font-size: 13px; }
+.sd-strategy-banner.is-risky { background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; }
+.sd-strategy-banner.is-cautious { background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
+.sd-strategy-banner.is-balanced { background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; }
+
+.sd-err-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 14px; }
+.sd-err-col { border: 1px solid var(--tc-border, #E2E8F0); border-radius: 12px; padding: 12px; background: #F8FAFC; }
+.sd-err-col h5 { margin: 0 0 8px; font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+.sd-err-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sd-err-list li { background: #fff; border: 1px solid #E2E8F0; border-radius: 8px; padding: 6px 8px; font-size: 12.5px; line-height: 1.35; }
+.sd-err-meta { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #64748B; margin-top: 3px; }
+
+/* ---- Öğrenci Karnesi Faz 2: Kronik Kazanımlar, Soru Haritası, Hedef Simülatörü, Veli Rehberi ---- */
+.sd-mini-act { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid #CBD5E1; background: #fff; color: #0F766E; cursor: pointer; white-space: nowrap; transition: all .15s; }
+.sd-mini-act:hover { background: #0F766E; color: #fff; border-color: #0F766E; }
+
+.sd-cum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.sd-cum-box { border-radius: 12px; padding: 12px 14px; border: 1px solid var(--tc-border, #E2E8F0); }
+.sd-cum-box.is-chronic { background: #FEF2F2; border-color: #FECACA; }
+.sd-cum-box.is-resolved { background: #ECFDF5; border-color: #A7F3D0; }
+.sd-cum-box h5 { margin: 0 0 8px; font-size: 13.5px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+.sd-cum-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; background: rgba(255,255,255,.85); border-radius: 8px; margin-bottom: 6px; font-size: 12.5px; }
+.sd-cum-item:last-child { margin-bottom: 0; }
+.sd-trend-tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.sd-trend-tag.is-chronic { background: #FEE2E2; color: #991B1B; }
+.sd-trend-tag.is-resolved { background: #DCFCE7; color: #166534; }
+.sd-trend-tag.is-improving { background: #E0F2FE; color: #075985; }
+.sd-trend-tag.is-declining { background: #FEF3C7; color: #92400E; }
+.sd-trend-tag.is-stable { background: #F1F5F9; color: #475569; }
+
+.sd-sim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+.sd-sim-row { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px 12px; }
+.sd-sim-row-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 700; margin-bottom: 6px; }
+.sd-sim-row input[type="range"] { width: 100%; accent-color: #0F766E; cursor: pointer; }
+.sd-sim-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.sd-sim-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; padding: 12px; border-radius: 12px; background: linear-gradient(135deg, #0B1530, #134E4A); color: #fff; }
+.sd-sim-kpi .l { font-size: 11px; opacity: .78; }
+.sd-sim-kpi .v { font-size: 19px; font-weight: 800; margin-top: 2px; }
+
+.sd-qmap-summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.sd-qmap-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.sd-qmap-subj { margin-bottom: 14px; }
+.sd-qmap-subj h5 { margin: 0 0 8px; font-size: 13.5px; font-weight: 800; color: #0B1530; }
+.sd-qmap-cells { display: flex; flex-wrap: wrap; gap: 6px; }
+.sd-q-cell { width: 42px; height: 42px; border-radius: 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; border: 1.5px solid transparent; position: relative; }
+.sd-q-cell small { font-size: 9.5px; font-weight: 600; opacity: .85; }
+.sd-q-cell.is-D { background: #DCFCE7; color: #166534; border-color: #86EFAC; }
+.sd-q-cell.is-Y { background: #FEE2E2; color: #991B1B; border-color: #FCA5A5; }
+.sd-q-cell.is-B { background: #F1F5F9; color: #475569; border-color: #CBD5E1; }
+.sd-q-cell.is-easy-loss { box-shadow: 0 0 0 2px #F59E0B; border-color: #D97706; }
+.sd-q-cell .q-bolt { position: absolute; top: -6px; right: -5px; font-size: 11px; background: #FFFBEB; border: 1px solid #F59E0B; border-radius: 999px; line-height: 1; padding: 1px 2px; }
+.sd-q-loss-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.sd-q-loss-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; background: #FFFBEB; border: 1px solid #FDE68A; font-size: 12.5px; flex-wrap: wrap; }
+
+.sd-guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 8px; }
+.sd-guide-col { border: 1px solid #E2E8F0; border-radius: 12px; padding: 10px 12px; background: #F8FAFC; }
+.sd-guide-col h5 { margin: 0 0 6px; font-size: 13px; font-weight: 800; }
+.sd-guide-col ul { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 1.5; color: #334155; }
+
+@media print {
+  .sd-mini-act, .sd-sim-presets, .sd-nav-group { display: none !important; }
+  .sd-guide-grid { grid-template-columns: repeat(3, 1fr) !important; }
+  .sd-spotlight, .sd-guide-col { break-inside: avoid; }
+}
+
+/* ---- Öğrenci Karnesi Faz 3: Beceri Ustalık Haritası & Takip Edilebilir BGP Notları ---- */
+.sd-skill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
+.sd-skill-card { border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px 12px; background: #F8FAFC; }
+.sd-skill-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.sd-skill-bar { height: 7px; background: #E2E8F0; border-radius: 4px; overflow: hidden; margin: 6px 0; }
+.sd-skill-bar > div { height: 100%; border-radius: 4px; }
+.sd-skill-meta { display: flex; justify-content: space-between; font-size: 11px; color: #64748B; }
+.sd-note-check { width: 22px; height: 22px; border-radius: 6px; border: 2px solid #94A3B8; background: #fff; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 13px; font-weight: 800; flex: none; margin-top: 2px; }
+.sd-note-check.is-done { background: #16A34A; border-color: #16A34A; }
+.tc-note-item.is-done { opacity: .72; background: #F8FAFC; }
+.tc-note-item.is-done .sd-note-text { text-decoration: line-through; color: #64748B; }
+.sd-due-pill { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #E0F2FE; color: #075985; margin-left: 4px; }
+.sd-due-pill.is-overdue { background: #FEE2E2; color: #991B1B; }
+
+
+
