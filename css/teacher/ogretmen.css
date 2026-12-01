@@ -1128,6 +1128,97 @@ body.ogretmen-kabuk .mobile-nav-item.active::before {
   background: var(--tc-orange);
 }
 
+/* ============================================================
+   SICAK AKADEMİK RENK PALETİ & ÖZEL GÖRSEL SİSTEMİ
+   Fildişi Zemin (#F7F6F2) · Gece Laciverti (#0F1B33)
+   Zümrüt Teal (#0D9488) · Sıcak Altın (#F59E0B)
+   ============================================================ */
+html.ogretmen-kabuk-html,
+body.ogretmen-kabuk {
+  --tc-navy: #0F1B33;
+  --tc-navy-hover: #1A2B4C;
+  --tc-orange: #F59E0B;
+  --tc-orange-text: #B45309;
+  --tc-teal: #0D9488;
+  --tc-teal-text: #0F766E;
+  --tc-bg: #F6F5F0;
+  --tc-surface: #FFFFFF;
+  --tc-surface-2: #FAF9F5;
+  --tc-line: #E6E2D8;
+  --bg-primary: #F6F5F0;
+  --bg-glass: #FAF9F5;
+  --bg-glass-border: #E6E2D8;
+}
+
+body.ogretmen-kabuk .header {
+  background: rgba(246, 245, 240, .92) !important;
+  border-bottom-color: #E6E2D8 !important;
+}
+body.ogretmen-kabuk .sidebar {
+  background: linear-gradient(180deg, #0F1B33 0%, #0B1528 100%) !important;
+}
+body.ogretmen-kabuk .card {
+  border-color: #E8E4DA !important;
+  box-shadow: 0 1px 2px rgba(15, 27, 51, .04), 0 6px 20px rgba(15, 27, 51, .035) !important;
+}
+body.ogretmen-kabuk .tc-kpi-card {
+  border-color: #E8E4DA;
+}
+
+/* Hero Banner + Özel İllüstrasyon Yerleşimi */
+body.ogretmen-kabuk .tc-hero-bar {
+  background: linear-gradient(130deg, #0F1B33 0%, #152C52 52%, #0F5E59 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.tc-hero-main { flex: 1; min-width: 240px; position: relative; z-index: 2; }
+.tc-hero-right { display: flex; align-items: center; gap: 18px; position: relative; z-index: 2; flex-wrap: wrap; }
+.tc-hero-art-wrap {
+  width: 168px; height: 108px; border-radius: 14px; overflow: hidden; flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, .16);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .25);
+  background: rgba(15, 27, 51, .45);
+}
+.tc-hero-art-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 780px) { .tc-hero-art-wrap { display: none; } }
+
+/* Sabit Ders İmza Rozetleri */
+.subj-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px 3px 7px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; line-height: 1.3;
+  border: 1px solid transparent; white-space: nowrap;
+}
+.subj-pill svg { flex-shrink: 0; }
+.subj-pill.subj-matematik { background: #EEF2FF; color: #3730A3; border-color: #C7D2FE; }
+.subj-pill.subj-turkce { background: #FFF1F2; color: #BE123C; border-color: #FECDD3; }
+.subj-pill.subj-fen { background: #ECFDF5; color: #047857; border-color: #A7F3D0; }
+.subj-pill.subj-inkilap,
+.subj-pill.subj-sosyal { background: #FFFBEB; color: #B45309; border-color: #FDE68A; }
+.subj-pill.subj-din { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
+.subj-pill.subj-ingilizce { background: #F0F9FF; color: #0369A1; border-color: #BAE6FD; }
+.subj-pill.subj-default { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+
+/* Özel Tasarım Madalya / Başarı Rozetleri */
+.medal-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px 6px 8px; border-radius: 12px;
+  font-size: 12.5px; font-weight: 700;
+  border: 1px solid #E6E2D8; background: #FAF9F5; color: #0F1B33;
+  box-shadow: 0 2px 6px rgba(15, 27, 51, .05);
+}
+.medal-badge.medal-gold { background: linear-gradient(135deg, #FFFBEB, #FEF3C7); border-color: #FCD34D; color: #92400E; }
+.medal-badge.medal-emerald { background: linear-gradient(135deg, #ECFDF5, #D1FAE5); border-color: #6EE7B7; color: #065F46; }
+.medal-badge.medal-sapphire { background: linear-gradient(135deg, #EFF6FF, #DBEAFE); border-color: #93C5FD; color: #1E40AF; }
+.medal-badge.medal-violet { background: linear-gradient(135deg, #F5F3FF, #EDE9FE); border-color: #C4B5FD; color: #5B21B6; }
+.medal-badge svg { flex-shrink: 0; }
+
+/* Özel Boş Durum Vektör İllüstrasyonları */
+.tc-empty-illus { width: 88px; height: 68px; margin-bottom: 4px; }
+
+
 
 
 

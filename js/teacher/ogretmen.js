@@ -738,6 +738,7 @@
         }
       } else if (trendBox) {
         trendBox.innerHTML = renderEmptyStateHtml({
+          variant: 'chart',
           title: 'Gelişim Grafiği İçin Veri Bekleniyor',
           desc: 'Net gelişim eğrisinin çizilebilmesi için en az 2 genel deneme sonucu gereklidir.',
         });
@@ -749,7 +750,7 @@
         heatEl.innerHTML = insights.topicHeatmap.map(t => {
           const cls = t.successRate < 50 ? 'hm-red' : t.successRate < 70 ? 'hm-yellow' : 'hm-green';
           return `<div class="heatmap-row">
-            <span class="heatmap-topic"><b>${escapeHtml(subjectName(t.subjectKey))}</b> · ${escapeHtml(t.kazanim)}</span>
+            <span class="heatmap-topic">${subjectPillHtml(t.subjectKey)} <span style="margin-left:4px">${escapeHtml(t.kazanim)}</span></span>
             <div class="heatmap-actions">
               <div class="hm-bar-wrap" title="Başarı oranı: %${t.successRate}">
                 <div class="hm-bar"><div class="hm-bar-fill ${cls}" style="width:${Math.min(100, Math.max(4, t.successRate))}%"></div></div>
@@ -761,6 +762,7 @@
         }).join('');
       } else {
         heatEl.innerHTML = renderEmptyStateHtml({
+          variant: 'omr',
           title: 'Kazanım Haritası Henüz Oluşmadı',
           desc: 'Cevap anahtarlı bir optik tarama yüklendiğinde zayıf kazanımlar burada otomatik listelenir.',
           ctaLabel: 'Optik Okumaya Git',
@@ -3383,7 +3385,7 @@
                     const barColor = t.successRate >= 80 ? '#10b981' : t.successRate >= 50 ? '#f59e0b' : '#ef4444';
                     return `
                       <tr>
-                        <td style="font-weight:700">${subjectName(t.subjectKey)}</td>
+                        <td>${subjectPillHtml(t.subjectKey)}</td>
                         <td>${escapeHtml(t.kazanim)}</td>
                         <td>
                           <div style="display:flex;align-items:center;gap:10px">
@@ -3708,7 +3710,7 @@
               <tbody>
                 ${listToShow.map(item => `
                   <tr>
-                    <td style="font-weight:700">${escapeHtml(subjectName(item.subjectKey))}</td>
+                    <td>${subjectPillHtml(item.subjectKey)}</td>
                     <td>${escapeHtml(item.kazanim)}</td>
                     <td>${item.examCount}</td>
                     <td style="white-space:nowrap">%${item.firstRate} → <b>%${item.latestRate}</b></td>
@@ -4343,7 +4345,7 @@
             </div>
             <div class="chart-box" style="height:230px"><canvas id="student-score-radar-chart"></canvas></div>
             <div class="badges-row" style="margin-top:14px">
-              ${data.badges && data.badges.length ? data.badges.map(b => `<div class="badge-pill">${b.icon} ${b.label}</div>`).join('') : '<p class="text-muted" style="font-size:12.5px">Henüz kazanılan rozet yok.</p>'}
+              ${data.badges && data.badges.length ? data.badges.map(b => renderMedalBadgeHtml(b)).join('') : '<p class="text-muted" style="font-size:12.5px">Henüz kazanılan rozet yok.</p>'}
             </div>
           </div>
 
@@ -4424,7 +4426,7 @@
                     .sort(([ka], [kb]) => (ka === mySubjKey ? -1 : kb === mySubjKey ? 1 : 0))
                     .map(([k, stat]) => `
                     <tr style="${k === mySubjKey ? 'background:#EFF6FF' : ''}">
-                      <td style="font-weight:700">${subjectName(k)}${k === mySubjKey ? ' <span class="tc-note-tag" style="background:#DBEAFE;color:#1E40AF">dersiniz</span>' : ''}</td>
+                      <td>${subjectPillHtml(k)}${k === mySubjKey ? ' <span class="tc-note-tag" style="background:#DBEAFE;color:#1E40AF;margin-left:4px">dersiniz</span>' : ''}</td>
                       <td class="badge-net">${stat.avgNet}</td>
                       <td style="font-weight:700;color:var(--tc-navy)">${stat.latestNet}</td>
                       <td style="color:#15803D;font-weight:700">${stat.totalCorrect}</td>
@@ -4727,12 +4729,66 @@
       }
     }
 
-    function renderEmptyStateHtml({ title, desc, ctaLabel, ctaOnclick } = {}) {
+    const SUBJECT_SVG_ICONS = {
+      matematik: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>',
+      turkce: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+      fen: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V3"/></svg>',
+      inkilap: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+      sosyal: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+      din: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      ingilizce: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    };
+
+    function subjectPillHtml(key) {
+      const k = String(key || '').toLowerCase();
+      const cls = SUBJECT_SVG_ICONS[k] ? `subj-${k}` : 'subj-default';
+      const ic = SUBJECT_SVG_ICONS[k] || '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/></svg>';
+      return `<span class="subj-pill ${cls}">${ic}<span>${escapeHtml(subjectName(key))}</span></span>`;
+    }
+
+    function renderMedalBadgeHtml(b) {
+      const label = (b && b.label) || '';
+      let tone = 'medal-gold', starColor = '#D97706';
+      if (/Yükseliş|Gelişim/i.test(label)) { tone = 'medal-emerald'; starColor = '#059669'; }
+      else if (/Hedef/i.test(label)) { tone = 'medal-sapphire'; starColor = '#2563EB'; }
+      else if (/Düzenli/i.test(label)) { tone = 'medal-violet'; starColor = '#7C3AED'; }
+      const svg = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+        <circle cx="12" cy="9" r="6" fill="${starColor}" fill-opacity="0.18" stroke="${starColor}" stroke-width="1.8"/>
+        <path d="M9.5 14.5 8 21l4-2 4 2-1.5-6.5" stroke="${starColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M12 6.5l.8 1.6 1.8.3-1.3 1.2.3 1.8-1.6-.8-1.6.8.3-1.8-1.3-1.2 1.8-.3z" fill="${starColor}"/>
+      </svg>`;
+      return `<div class="medal-badge ${tone}">${svg}<span>${escapeHtml(label)}</span></div>`;
+    }
+
+    function renderEmptyStateHtml({ variant, title, desc, ctaLabel, ctaOnclick } = {}) {
+      const illusMap = {
+        omr: `<svg class="tc-empty-illus" viewBox="0 0 96 72" fill="none" aria-hidden="true">
+          <rect x="14" y="10" width="68" height="52" rx="12" fill="#FAF9F5" stroke="#CBD5E1" stroke-width="2"/>
+          <rect x="24" y="20" width="22" height="32" rx="4" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.6"/>
+          <circle cx="31" cy="28" r="2.5" fill="#0D9488"/><circle cx="39" cy="28" r="2.5" fill="#CBD5E1"/>
+          <circle cx="31" cy="36" r="2.5" fill="#CBD5E1"/><circle cx="39" cy="36" r="2.5" fill="#F59E0B"/>
+          <circle cx="31" cy="44" r="2.5" fill="#0D9488"/><circle cx="39" cy="44" r="2.5" fill="#CBD5E1"/>
+          <circle cx="64" cy="36" r="11" fill="#FEF3C7" stroke="#F59E0B" stroke-width="2"/>
+          <circle cx="64" cy="36" r="4.5" fill="#0F1B33"/>
+        </svg>`,
+        chart: `<svg class="tc-empty-illus" viewBox="0 0 96 72" fill="none" aria-hidden="true">
+          <rect x="12" y="10" width="72" height="52" rx="12" fill="#FAF9F5" stroke="#CBD5E1" stroke-width="2"/>
+          <rect x="24" y="40" width="9" height="14" rx="3" fill="#CBD5E1"/>
+          <rect x="38" y="32" width="9" height="22" rx="3" fill="#99F6E4"/>
+          <rect x="52" y="24" width="9" height="30" rx="3" fill="#0D9488"/>
+          <rect x="66" y="18" width="9" height="36" rx="3" fill="#F59E0B"/>
+          <path d="M24 36 L42 26 L56 20 L70 14" stroke="#0F1B33" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 3"/>
+        </svg>`,
+        default: `<svg class="tc-empty-illus" viewBox="0 0 96 72" fill="none" aria-hidden="true">
+          <circle cx="48" cy="36" r="24" fill="#FAF9F5" stroke="#CBD5E1" stroke-width="2"/>
+          <circle cx="48" cy="36" r="16" fill="#CCFBF1" fill-opacity="0.5"/>
+          <polygon points="57,27 51,39 39,45 45,33" fill="#F59E0B" stroke="#0F1B33" stroke-width="1.6" stroke-linejoin="round"/>
+        </svg>`,
+      };
+      const illus = illusMap[variant] || illusMap.default;
       return `
         <div class="tc-empty-state">
-          <div class="tc-empty-ic" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-          </div>
+          ${illus}
           <h4>${escapeHtml(title || 'Veri Bulunamadı')}</h4>
           ${desc ? `<p>${escapeHtml(desc)}</p>` : ''}
           ${ctaLabel && ctaOnclick ? `<button type="button" class="btn btn-primary btn-sm" style="margin-top:4px" onclick="${ctaOnclick}">${escapeHtml(ctaLabel)}</button>` : ''}

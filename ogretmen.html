@@ -129,20 +129,25 @@
         <!-- ============ 1. GENEL BAKIŞ (Öğretmen Günlük Kokpiti) ============ -->
         <section class="page-section active" id="page-dashboard">
           <div class="tc-hero-bar">
-            <div>
+            <div class="tc-hero-main">
               <p class="tc-eyebrow" id="greeting-date">-</p>
               <h1 class="tc-hero-title" id="greeting-title">Hoş geldiniz</h1>
               <p class="tc-hero-sub" id="greeting-sub">Sınıflarınızın sınav performansını, eksik kazanımları ve bekleyen işlemleri buradan yönetin.</p>
             </div>
-            <div class="tc-hero-actions">
-              <button type="button" class="btn tc-btn-hero-ghost btn-sm" onclick="showPage('omr');renderOmrDefinePage()">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                Optik Okuma
-              </button>
-              <button type="button" class="btn tc-btn-accent btn-sm" onclick="openQuickAssignmentCreator()">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Hızlı Ödev Ver
-              </button>
+            <div class="tc-hero-right">
+              <div class="tc-hero-actions">
+                <button type="button" class="btn tc-btn-hero-ghost btn-sm" onclick="showPage('omr');renderOmrDefinePage()">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  Optik Okuma
+                </button>
+                <button type="button" class="btn tc-btn-accent btn-sm" onclick="openQuickAssignmentCreator()">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  Hızlı Ödev Ver
+                </button>
+              </div>
+              <div class="tc-hero-art-wrap" aria-hidden="true">
+                <img src="img/teacher-hero-art.jpg" alt="" loading="lazy" onerror="this.parentElement.style.display='none'">
+              </div>
             </div>
           </div>
 
