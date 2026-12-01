@@ -1362,6 +1362,11 @@ html.ogretmen-kabuk-html body.ogretmen-kabuk .modal-student-hero .hero-metric-ti
    ============================================================ */
 html[data-theme="dark"].ogretmen-kabuk-html,
 html[data-theme="dark"] body.ogretmen-kabuk {
+  --tc-navy: #F1F5F9;
+  --tc-navy-hover: #E2E8F0;
+  --tc-blue-text: #60A5FA;
+  --tc-teal-text: #2DD4BF;
+  --tc-orange-text: #FCD34D;
   --tc-bg: #070D19;
   --tc-surface: #0F172A;
   --tc-surface-2: #162033;
@@ -1570,6 +1575,146 @@ html[data-theme="dark"] body.ogretmen-kabuk .mobile-nav-item.active .mobile-nav-
   background: rgba(245, 158, 11, .22);
   color: #FCD34D;
 }
+
+/* Gece Modu Kapsamlı Kontrast & Bileşen Düzeltmeleri (Radar, Pusula, Bildirim, Ödev, Strateji) */
+.sd-my-subj-row { background: #EFF6FF; }
+html[data-theme="dark"] body.ogretmen-kabuk .sd-my-subj-row { background: rgba(13, 148, 136, .16) !important; }
+
+html[data-theme="dark"] body.ogretmen-kabuk .radar-column {
+  background: #131D30 !important;
+  border-color: #24324A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .radar-column h4,
+html[data-theme="dark"] body.ogretmen-kabuk .q-heading,
+html[data-theme="dark"] body.ogretmen-kabuk .score-number,
+html[data-theme="dark"] body.ogretmen-kabuk .summary-tile .value,
+html[data-theme="dark"] body.ogretmen-kabuk .ai-comment-label,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-drawer-head h3,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-notif-card h4,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-qmap-subj h5 {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .radar-item,
+html[data-theme="dark"] body.ogretmen-kabuk .q-tags li {
+  background: #0B1221 !important;
+  border-color: #24324A !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .radar-item:hover {
+  background: #1E293B !important;
+  border-color: #38BDF8 !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .quadrant {
+  background: #131D30 !important;
+  border-color: #24324A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk #page-student-detail .detail-tabs-bar {
+  background: rgba(15, 23, 42, .95) !important;
+  border-color: #1E293B !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .tc-note-tag,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-tag {
+  background: #1E293B !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .badge-pill {
+  background: rgba(37, 99, 235, .20) !important;
+  border-color: rgba(96, 165, 250, .35) !important;
+  color: #BFDBFE !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .tc-pending-banner,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-notif-card.unread,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-draft-card,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-q-loss-item,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-corr-note {
+  background: rgba(245, 158, 11, .14) !important;
+  border-color: rgba(251, 191, 36, .35) !important;
+  color: #FDE68A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .tc-pending-banner strong,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-draft-card h4,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-draft-card p {
+  color: #FEF3C7 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .tc-pending-banner.tc-pb-blue,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-recipient-note {
+  background: rgba(37, 99, 235, .18) !important;
+  border-color: rgba(96, 165, 250, .35) !important;
+  color: #BFDBFE !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .sd-corr-note.is-good,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-strategy-banner.is-balanced {
+  background: rgba(16, 185, 129, .16) !important;
+  border-color: rgba(52, 211, 153, .35) !important;
+  color: #A7F3D0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .sd-strategy-banner.is-risky {
+  background: rgba(239, 68, 68, .16) !important;
+  border-color: rgba(248, 113, 113, .35) !important;
+  color: #FECACA !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .sd-strategy-banner.is-cautious {
+  background: rgba(245, 158, 11, .16) !important;
+  border-color: rgba(251, 191, 36, .35) !important;
+  color: #FDE68A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .tc-notif-card {
+  background: #131D30 !important;
+  border-color: #24324A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .qb-ai-panel,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-recipe,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-recipe-report {
+  background: rgba(109, 40, 217, .14) !important;
+  border-color: rgba(167, 139, 250, .35) !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .qb-recipe-scope,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-summary,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-prev-item,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-student-set,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-card {
+  background: #0F172A !important;
+  border-color: #24324A !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .qb-recipe-topic > summary:hover,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-recipe-kaz:hover {
+  background: #162033 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .qb-selected-pill,
+html[data-theme="dark"] body.ogretmen-kabuk .qb-prev-no,
+html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble-filled {
+  background: #0D9488 !important;
+  border-color: #0D9488 !important;
+  color: #fff !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble {
+  background: #0B1221 !important;
+  border-color: #475569 !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .rank-other {
+  background: #162033 !important;
+  color: #CBD5E1 !important;
+  border-color: #24324A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-matematik { background: rgba(99, 102, 241, .20); color: #C7D2FE; border-color: rgba(129, 140, 248, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-turkce { background: rgba(244, 63, 94, .20); color: #FECDD3; border-color: rgba(251, 113, 133, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-fen { background: rgba(16, 185, 129, .20); color: #A7F3D0; border-color: rgba(52, 211, 153, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-inkilap,
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-sosyal { background: rgba(245, 158, 11, .20); color: #FDE68A; border-color: rgba(251, 191, 36, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-din { background: rgba(139, 92, 246, .20); color: #DDD6FE; border-color: rgba(167, 139, 250, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-ingilizce { background: rgba(14, 165, 233, .20); color: #BAE6FD; border-color: rgba(56, 189, 248, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .subj-pill.subj-default { background: #1E293B; color: #CBD5E1; border-color: #334155; }
+html[data-theme="dark"] body.ogretmen-kabuk .medal-badge { background: #162033; border-color: #293852; color: #F1F5F9; }
+html[data-theme="dark"] body.ogretmen-kabuk .medal-badge.medal-gold { background: rgba(245, 158, 11, .16); border-color: rgba(251, 191, 36, .4); color: #FDE68A; }
+html[data-theme="dark"] body.ogretmen-kabuk .medal-badge.medal-emerald { background: rgba(16, 185, 129, .16); border-color: rgba(52, 211, 153, .4); color: #A7F3D0; }
+html[data-theme="dark"] body.ogretmen-kabuk .medal-badge.medal-sapphire { background: rgba(59, 130, 246, .18); border-color: rgba(96, 165, 250, .4); color: #BFDBFE; }
+html[data-theme="dark"] body.ogretmen-kabuk .medal-badge.medal-violet { background: rgba(139, 92, 246, .18); border-color: rgba(167, 139, 250, .4); color: #DDD6FE; }
+html[data-theme="dark"] body.ogretmen-kabuk .tc-btn-accent { color: #0F1B33 !important; }
+
 
 
 

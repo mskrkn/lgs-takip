@@ -4437,8 +4437,8 @@
                   ${Object.entries(data.subjectDetails)
                     .sort(([ka], [kb]) => (ka === mySubjKey ? -1 : kb === mySubjKey ? 1 : 0))
                     .map(([k, stat]) => `
-                    <tr style="${k === mySubjKey ? 'background:#EFF6FF' : ''}">
-                      <td>${subjectPillHtml(k)}${k === mySubjKey ? ' <span class="tc-note-tag" style="background:#DBEAFE;color:#1E40AF;margin-left:4px">dersiniz</span>' : ''}</td>
+                    <tr class="${k === mySubjKey ? 'sd-my-subj-row' : ''}">
+                      <td>${subjectPillHtml(k)}${k === mySubjKey ? ' <span class="tc-note-tag" style="margin-left:4px">dersiniz</span>' : ''}</td>
                       <td class="badge-net">${stat.avgNet}</td>
                       <td style="font-weight:700;color:var(--tc-navy)">${stat.latestNet}</td>
                       <td style="color:#15803D;font-weight:700">${stat.totalCorrect}</td>
