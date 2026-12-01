@@ -713,9 +713,9 @@
           label: 'Sınıf Ortalaması',
           data: classAvgData,
           borderColor: '#2563EB',
-          backgroundColor: 'rgba(37, 99, 235, 0.10)',
+          backgroundColor: makeAreaGradient(trendCanvas, 'rgba(37, 99, 235, 0.24)', 'rgba(37, 99, 235, 0.01)'),
           borderWidth: 3, fill: true, tension: 0.35,
-          pointRadius: 5, pointHoverRadius: 7, pointBackgroundColor: '#2563EB',
+          pointRadius: 5, pointHoverRadius: 7, pointBackgroundColor: '#2563EB', pointBorderColor: '#fff', pointBorderWidth: 2,
         }];
         if (insights.trend.bestStudent) {
           datasets.push({
@@ -737,10 +737,13 @@
           capEl.textContent = '';
         }
       } else if (trendBox) {
-        trendBox.innerHTML = '<p class="text-muted" style="padding:20px;text-align:center">Grafik için en az 2 deneme sonucu gerekir.</p>';
+        trendBox.innerHTML = renderEmptyStateHtml({
+          title: 'Gelişim Grafiği İçin Veri Bekleniyor',
+          desc: 'Net gelişim eğrisinin çizilebilmesi için en az 2 genel deneme sonucu gereklidir.',
+        });
       }
 
-      // ---- Konu Başarı Haritası (Kazanımdan Ödeve Köprülü) ----
+      // ---- Konu Başarı Haritası (Kazanımdan Ödeve Köprülü + Görsel Bar) ----
       const heatEl = document.getElementById('heatmap-list');
       if (insights.topicHeatmap && insights.topicHeatmap.length) {
         heatEl.innerHTML = insights.topicHeatmap.map(t => {
@@ -748,13 +751,21 @@
           return `<div class="heatmap-row">
             <span class="heatmap-topic"><b>${escapeHtml(subjectName(t.subjectKey))}</b> · ${escapeHtml(t.kazanim)}</span>
             <div class="heatmap-actions">
-              <span class="heatmap-score ${cls}">%${t.successRate}</span>
-              <button type="button" class="btn btn-secondary btn-sm" data-assign-kazanim="${escapeHtml(t.kazanim)}" data-assign-subject="${escapeHtml(t.subjectKey)}">🎯 Ödev ver</button>
+              <div class="hm-bar-wrap" title="Başarı oranı: %${t.successRate}">
+                <div class="hm-bar"><div class="hm-bar-fill ${cls}" style="width:${Math.min(100, Math.max(4, t.successRate))}%"></div></div>
+                <span class="heatmap-score ${cls}">%${t.successRate}</span>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-assign-kazanim="${escapeHtml(t.kazanim)}" data-assign-subject="${escapeHtml(t.subjectKey)}">Ödev ver</button>
             </div>
           </div>`;
         }).join('');
       } else {
-        heatEl.innerHTML = '<p class="text-muted">Cevap anahtarlı (optik) bir deneme olmadığı için konu haritası henüz oluşturulamıyor.</p>';
+        heatEl.innerHTML = renderEmptyStateHtml({
+          title: 'Kazanım Haritası Henüz Oluşmadı',
+          desc: 'Cevap anahtarlı bir optik tarama yüklendiğinde zayıf kazanımlar burada otomatik listelenir.',
+          ctaLabel: 'Optik Okumaya Git',
+          ctaOnclick: "showPage('omr');renderOmrDefinePage()",
+        });
       }
       document.getElementById('ai-comment-text').textContent = insights.aiComment || 'Henüz yeterli veri yok.';
 
@@ -3315,7 +3326,7 @@
           labels: group.points.map(p => p.date || p.examName),
           datasets: [{
             label: `${group.subjectName} - ${group.kazanimAdi}`, data: group.points.map(p => p.successRate),
-            borderColor: '#8b5cf6', backgroundColor: 'rgba(139,92,246,0.15)', borderWidth: 3, fill: true, tension: 0.3, pointRadius: 4,
+            borderColor: '#7c3aed', backgroundColor: makeAreaGradient(canvas, 'rgba(124, 58, 237, 0.22)', 'rgba(124, 58, 237, 0.01)'), borderWidth: 3, fill: true, tension: 0.3, pointRadius: 4, pointBackgroundColor: '#7c3aed', pointBorderColor: '#fff', pointBorderWidth: 2,
           }],
         },
         options: { ...chartDefaults(), scales: { y: { min: 0, max: 100, ticks: { color: '#64748b', callback: v => v + '%' } } } },
@@ -4056,7 +4067,7 @@
         label: `${s.firstName || ''} ${s.lastName || ''} (${labelSuffix})`.trim(),
         data: studentSeries,
         borderColor: '#0D9488',
-        backgroundColor: 'rgba(20,184,166, 0.14)',
+        backgroundColor: makeAreaGradient(trendCanvas, 'rgba(13, 148, 136, 0.24)', 'rgba(13, 148, 136, 0.01)'),
         borderWidth: 3,
         fill: true,
         tension: 0.35,
@@ -4064,6 +4075,8 @@
         pointRadius: 5,
         pointHoverRadius: 7,
         pointBackgroundColor: '#0D9488',
+        pointBorderColor: '#fff',
+        pointBorderWidth: 2,
       }];
 
       if (classSeries.some(v => v != null)) {
@@ -4700,6 +4713,49 @@
       window.print();
     }
 
+    function makeAreaGradient(canvas, topColor, bottomColor) {
+      try {
+        const ctx = canvas && canvas.getContext && canvas.getContext('2d');
+        if (!ctx) return topColor;
+        const h = (canvas.parentElement && canvas.parentElement.clientHeight) || 240;
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, topColor);
+        g.addColorStop(1, bottomColor);
+        return g;
+      } catch (_) {
+        return topColor;
+      }
+    }
+
+    function renderEmptyStateHtml({ title, desc, ctaLabel, ctaOnclick } = {}) {
+      return `
+        <div class="tc-empty-state">
+          <div class="tc-empty-ic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          </div>
+          <h4>${escapeHtml(title || 'Veri Bulunamadı')}</h4>
+          ${desc ? `<p>${escapeHtml(desc)}</p>` : ''}
+          ${ctaLabel && ctaOnclick ? `<button type="button" class="btn btn-primary btn-sm" style="margin-top:4px" onclick="${ctaOnclick}">${escapeHtml(ctaLabel)}</button>` : ''}
+        </div>`;
+    }
+
+    function toggleMobileQuickSearch(forceState) {
+      const wrap = document.getElementById('tc-quick-search-wrap');
+      const inp = document.getElementById('tc-quick-search');
+      if (!wrap) return;
+      const open = typeof forceState === 'boolean' ? forceState : !wrap.classList.contains('is-open');
+      wrap.classList.toggle('is-open', open);
+      if (open && inp) setTimeout(() => inp.focus(), 40);
+    }
+
+    document.addEventListener('click', function(e) {
+      const wrap = document.getElementById('tc-quick-search-wrap');
+      const btn = document.getElementById('tc-mobile-search-btn');
+      if (wrap && wrap.classList.contains('is-open') && !wrap.contains(e.target) && !(btn && btn.contains(e.target))) {
+        wrap.classList.remove('is-open');
+      }
+    });
+
     function chartDefaults() {
       return {
         responsive: true,
@@ -4709,8 +4765,8 @@
           tooltip: { backgroundColor: '#0B1530', titleColor: '#fff', bodyColor: '#E2E8F0', borderColor: '#1E293B', borderWidth: 1, padding: 12, cornerRadius: 10 },
         },
         scales: {
-          x: { ticks: { color: '#64748B', font: { size: 11 } }, grid: { color: '#E2E8F0' } },
-          y: { ticks: { color: '#64748B', font: { size: 11 } }, grid: { color: '#E2E8F0' } },
+          x: { ticks: { color: '#64748B', font: { size: 11 } }, grid: { color: 'rgba(148, 163, 184, 0.14)', drawBorder: false } },
+          y: { ticks: { color: '#64748B', font: { size: 11 } }, grid: { color: 'rgba(148, 163, 184, 0.16)', drawBorder: false } },
         },
       };
     }
@@ -4735,6 +4791,8 @@
     document.getElementById('list-modal-overlay').addEventListener('click', function(e) { if (e.target === this) closeListModal(); });
     document.addEventListener('keydown', function(e) {
       if (e.key !== 'Escape') return;
+      const searchWrap = document.getElementById('tc-quick-search-wrap');
+      if (searchWrap && searchWrap.classList.contains('is-open')) { searchWrap.classList.remove('is-open'); return; }
       const listOverlay = document.getElementById('list-modal-overlay');
       if (listOverlay && listOverlay.classList.contains('active')) closeListModal();
       else if (activePageKey() === 'student-detail') closeStudentDetail();
