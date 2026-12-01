@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="css/theme-light.css">
   <link rel="stylesheet" href="css/teacher/ogretmen.css">
   <link rel="stylesheet" href="css/teacher/siniflarim.css">
+  <script src="js/theme.js"></script>
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0B1530">
   <meta name="mobile-web-app-capable" content="yes">
@@ -117,6 +118,7 @@
             <input type="search" id="tc-quick-search" class="tc-quick-search" placeholder="Öğrenci adı, no veya şube ara…" autocomplete="off">
             <div class="tc-search-dropdown" id="tc-search-dropdown"></div>
           </div>
+          <button type="button" class="tc-icon-btn" data-theme-toggle title="Karanlık temaya geç" aria-label="Tema değiştir">🌙</button>
           <button type="button" class="tc-icon-btn" id="bildirim-link" onclick="toggleNotifDrawer()" title="Bildirimler ve Taslak Ödevler" aria-label="Bildirimler">
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span id="bildirim-rozet" class="tc-bell-badge" style="display:none"></span>
