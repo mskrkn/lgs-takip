@@ -9726,9 +9726,16 @@ def _ensure_teacher_notes_table(db):
             teacher_user_id INTEGER NOT NULL,
             category TEXT NOT NULL DEFAULT 'genel',
             note TEXT NOT NULL,
+            due_date TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
             created_at TEXT NOT NULL
         )"""
     )
+    cols = {r["name"] for r in db.execute("PRAGMA table_info(teacher_student_notes)").fetchall()}
+    if "due_date" not in cols:
+        db.execute("ALTER TABLE teacher_student_notes ADD COLUMN due_date TEXT")
+    if "status" not in cols:
+        db.execute("ALTER TABLE teacher_student_notes ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")
 
 
 def _student_teacher_notes(db, student_id, st_row):
@@ -9736,21 +9743,23 @@ def _student_teacher_notes(db, student_id, st_row):
     uid = session.get("user_id")
     role = session.get("role")
     cls_name = st_row["class_name"] if st_row else None
-    can_see_all = role in ("admin", "super_admin") or (
-        role == "teacher" and session.get("homeroom_class_name") and session.get("homeroom_class_name") == cls_name
-    )
+    is_homeroom = role == "teacher" and session.get("homeroom_class_name") and session.get("homeroom_class_name") == cls_name
+    can_see_all = role in ("admin", "super_admin") or is_homeroom
     if can_see_all:
         rows = db.execute(
-            "SELECT n.id, n.category, n.note, n.created_at, n.teacher_user_id, u.display_name, u.subject "
+            "SELECT n.id, n.category, n.note, n.due_date, COALESCE(n.status, 'open') AS status, "
+            "n.created_at, n.teacher_user_id, u.display_name, u.subject "
             "FROM teacher_student_notes n LEFT JOIN users u ON u.id = n.teacher_user_id "
-            "WHERE n.student_id = ? ORDER BY n.id DESC LIMIT 50",
+            "WHERE n.student_id = ? ORDER BY CASE WHEN COALESCE(n.status, 'open') = 'open' THEN 0 ELSE 1 END, n.id DESC LIMIT 50",
             (student_id,),
         ).fetchall()
     else:
         rows = db.execute(
-            "SELECT n.id, n.category, n.note, n.created_at, n.teacher_user_id, u.display_name, u.subject "
+            "SELECT n.id, n.category, n.note, n.due_date, COALESCE(n.status, 'open') AS status, "
+            "n.created_at, n.teacher_user_id, u.display_name, u.subject "
             "FROM teacher_student_notes n LEFT JOIN users u ON u.id = n.teacher_user_id "
-            "WHERE n.student_id = ? AND n.teacher_user_id = ? ORDER BY n.id DESC LIMIT 50",
+            "WHERE n.student_id = ? AND n.teacher_user_id = ? "
+            "ORDER BY CASE WHEN COALESCE(n.status, 'open') = 'open' THEN 0 ELSE 1 END, n.id DESC LIMIT 50",
             (student_id, uid),
         ).fetchall()
     return [
@@ -9758,13 +9767,377 @@ def _student_teacher_notes(db, student_id, st_row):
             "id": r["id"],
             "category": r["category"] or "genel",
             "note": r["note"],
+            "dueDate": r["due_date"],
+            "status": r["status"] if r["status"] in ("open", "done") else "open",
             "createdAt": r["created_at"],
             "teacherName": r["display_name"] or "Öğretmen",
             "teacherSubject": r["subject"] or "",
             "canDelete": role in ("admin", "super_admin") or r["teacher_user_id"] == uid,
+            "canToggle": role in ("admin", "super_admin") or is_homeroom or r["teacher_user_id"] == uid,
         }
         for r in rows
     ]
+
+
+def _student_parent_status(db, student_id):
+    """Öğrenciye bağlı aktif veli hesabı durumu."""
+    rows = db.execute(
+        "SELECT u.display_name FROM parent_students ps "
+        "JOIN users u ON u.id = ps.parent_user_id "
+        "WHERE ps.student_id = ? AND COALESCE(u.active, 1) = 1 "
+        "ORDER BY u.id ASC",
+        (student_id,),
+    ).fetchall()
+    names = [r["display_name"] for r in rows if r["display_name"]]
+    return {"linked": len(rows) > 0, "count": len(rows), "names": names}
+
+
+def _student_assignment_summary(db, student_id, st):
+    """Öğrencinin sınıfına atanmış aktif ödevlerdeki teslim ve başarı özeti."""
+    if not st or not st["class_name"]:
+        return {"total": 0, "submitted": 0, "pending": 0, "completionRate": None, "avgAccuracy": None, "recent": []}
+    active = db.execute(
+        "SELECT a.id, a.title, a.due_date, a.created_at, "
+        "(SELECT COUNT(*) FROM assignment_questions aq WHERE aq.assignment_id = a.id) AS q_count "
+        "FROM assignments a "
+        "WHERE a.organization_id = ? AND a.class_name = ? AND a.status = 'active' "
+        "ORDER BY a.created_at DESC, a.id DESC",
+        (st["organization_id"], st["class_name"]),
+    ).fetchall()
+    if not active:
+        return {"total": 0, "submitted": 0, "pending": 0, "completionRate": None, "avgAccuracy": None, "recent": []}
+    a_ids = [r["id"] for r in active]
+    ph = ",".join("?" * len(a_ids))
+    sub_map = {}
+    for sr in db.execute(
+        f"SELECT assignment_id, COUNT(*) AS answered, "
+        f"SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct_cnt "
+        f"FROM assignment_submissions "
+        f"WHERE student_id = ? AND assignment_id IN ({ph}) "
+        f"GROUP BY assignment_id",
+        (student_id, *a_ids),
+    ).fetchall():
+        sub_map[sr["assignment_id"]] = (sr["answered"] or 0, sr["correct_cnt"] or 0)
+
+    submitted_cnt = 0
+    accs = []
+    recent = []
+    for a in active:
+        q_cnt = a["q_count"] or 0
+        ans_cnt, cor_cnt = sub_map.get(a["id"], (0, 0))
+        if ans_cnt > 0:
+            submitted_cnt += 1
+            acc = round(cor_cnt / ans_cnt * 100)
+            accs.append(acc)
+            status = "done" if (q_cnt == 0 or ans_cnt >= q_cnt) else "partial"
+        else:
+            acc = None
+            status = "pending"
+        if len(recent) < 5:
+            recent.append({
+                "id": a["id"],
+                "title": a["title"],
+                "dueDate": a["due_date"],
+                "status": status,
+                "answered": ans_cnt,
+                "questionCount": q_cnt,
+                "accuracy": acc,
+            })
+    total = len(active)
+    return {
+        "total": total,
+        "submitted": submitted_cnt,
+        "pending": max(0, total - submitted_cnt),
+        "completionRate": round(submitted_cnt / total * 100) if total else None,
+        "avgAccuracy": round(sum(accs) / len(accs)) if accs else None,
+        "recent": recent,
+    }
+
+
+def _student_exam_strategy(general_results, error_memory):
+    """Boş/Yanlış dengesi, yanlışların götürdüğü net ve net istikrarı (volatilite)."""
+    if not general_results:
+        return None
+    # general_results en yeni önde geliyor
+    latest = general_results[0]
+    etype = (latest.get("examType") or "LGS").upper()
+    divisor = 4.0 if any(k in etype for k in ("TYT", "AYT", "YKS", "KPSS")) else 3.0
+
+    def _agg(res_list):
+        c = w = b = 0
+        for r in res_list:
+            for s in (r.get("subjects") or {}).values():
+                if not s:
+                    continue
+                c += int(s.get("correct") or 0)
+                w += int(s.get("wrong") or 0)
+                b += int(s.get("blank") or 0)
+        return c, w, b
+
+    lc, lw, lb = _agg([latest])
+    ltot = lc + lw + lb
+    lost_net = round(lw / divisor, 2) if lw else 0.0
+    dikkat_cnt = ((error_memory or {}).get("counts") or {}).get("Dikkat Hataları", 0)
+    dikkat_gain = round(dikkat_cnt * (1.0 + 1.0 / divisor), 2) if dikkat_cnt else 0.0
+
+    if lw >= 8 and lw >= lb * 2:
+        profile, label = "risky", "Acele / Tahmin Eğilimli"
+        note = (
+            f"Son denemede {lw} yanlış, {lb} boş var. Yanlışlar tek başına -{lost_net} net götürdü; "
+            "emin olunmayan sorularda boş bırakma ve soru kökü kontrolü neti hızla yükseltir."
+        )
+    elif lb >= 10 and lb >= lw * 1.5:
+        profile, label = "cautious", "Süre / Çekingen Strateji"
+        note = (
+            f"Son denemede {lb} boş, {lw} yanlış var. Bildiği sorularda tutarlı; "
+            "süre yönetimi ve turlama tekniğiyle boşların bir kısmı doğruya çevrilebilir."
+        )
+    else:
+        profile, label = "balanced", "Dengeli Sınav Stratejisi"
+        note = (
+            f"Son denemede {lc} doğru, {lw} yanlış, {lb} boş ile dengeli bir dağılım var "
+            f"(yanlışların nete etkisi: -{lost_net} net)."
+        )
+
+    oc, ow, ob = _agg(general_results)
+    stability = None
+    if len(general_results) >= 3:
+        nets = [float(r.get("totalNet") or 0) for r in general_results]
+        mean = sum(nets) / len(nets)
+        sd = (sum((x - mean) ** 2 for x in nets) / len(nets)) ** 0.5
+        sd_r = round(sd, 2)
+        if sd_r <= 3.0:
+            s_level, s_label = "high", "Çok İstikrarlı"
+        elif sd_r <= 6.5:
+            s_level, s_label = "mid", "Dengeli"
+        else:
+            s_level, s_label = "low", "Dalgalı Performans"
+        stability = {"stdDev": sd_r, "level": s_level, "label": s_label, "examCount": len(nets)}
+
+    return {
+        "penaltyDivisor": int(divisor),
+        "latest": {
+            "examName": latest.get("examName"),
+            "correct": lc, "wrong": lw, "blank": lb, "total": ltot,
+            "lostNetByWrong": lost_net,
+            "dikkatCount": dikkat_cnt,
+            "dikkatGainIfCorrect": dikkat_gain,
+            "profile": profile,
+            "profileLabel": label,
+            "profileNote": note,
+        },
+        "overall": {
+            "correct": oc, "wrong": ow, "blank": ob,
+            "lostNetByWrong": round(ow / divisor, 2) if ow else 0.0,
+        },
+        "stability": stability,
+    }
+
+
+def _student_exam_benchmarks(db, st, general_results):
+    """Her Genel Deneme için sınıf ve aynı kademe (okul) ortalamaları (toplam + ders bazlı)."""
+    if not st or not general_results:
+        return {}
+    exam_ids = [r["examId"] for r in general_results]
+    ph = ",".join("?" * len(exam_ids))
+    rows = db.execute(
+        f"SELECT r.exam_id, s.class_name, r.data_json FROM results r "
+        f"JOIN students s ON s.id = r.student_id "
+        f"WHERE r.exam_id IN ({ph}) AND s.organization_id = ?",
+        (*exam_ids, st["organization_id"]),
+    ).fetchall()
+    my_class = st["class_name"]
+    my_grade = _grade_of(my_class)
+
+    acc = {}
+    for row in rows:
+        eid = row["exam_id"]
+        subjs = json.loads(row["data_json"] or "{}").get("subjects", {})
+        tot = calc_total_net(subjs)
+        bucket = acc.setdefault(eid, {"cls": [], "sch": [], "cls_s": {}, "sch_s": {}})
+        if row["class_name"] == my_class:
+            bucket["cls"].append(tot)
+            for k, v in subjs.items():
+                bucket["cls_s"].setdefault(k, []).append(float((v or {}).get("net") or 0))
+        if my_grade is not None and _grade_of(row["class_name"]) == my_grade:
+            bucket["sch"].append(tot)
+            for k, v in subjs.items():
+                bucket["sch_s"].setdefault(k, []).append(float((v or {}).get("net") or 0))
+
+    out = {}
+    for eid in exam_ids:
+        b = acc.get(eid)
+        if not b:
+            continue
+        out[str(eid)] = {
+            "classAvgNet": round(sum(b["cls"]) / len(b["cls"]), 2) if b["cls"] else None,
+            "schoolAvgNet": round(sum(b["sch"]) / len(b["sch"]), 2) if b["sch"] else None,
+            "classSubjectAvgs": {k: round(sum(vs) / len(vs), 2) for k, vs in b["cls_s"].items() if vs},
+            "schoolSubjectAvgs": {k: round(sum(vs) / len(vs), 2) for k, vs in b["sch_s"].items() if vs},
+        }
+    return out
+
+
+def _student_cumulative_topics(db, student_id):
+    """Öğrencinin tüm denemelerindeki kazanım performansını kümülatif birleştirir:
+    - chronic: 2+ denemede arka arkaya <%50 kalan kronik zayıf kazanımlar
+    - resolved: daha önce <%60 iken son denemede >=%80'e çıkan kapanan açıklar
+    - all: tüm kazanımların dönemlik özeti ve trendi."""
+    rows = db.execute(
+        "SELECT r.exam_id, r.data_json, e.name AS exam_name, e.date AS exam_date, e.data_json AS exam_json "
+        "FROM results r JOIN exams e ON e.id = r.exam_id "
+        "WHERE r.student_id = ? ORDER BY e.date ASC, e.id ASC",
+        (student_id,),
+    ).fetchall()
+    by_key = {}
+    for row in rows:
+        exam_data = json.loads(row["exam_json"] or "{}")
+        res_data = json.loads(row["data_json"] or "{}")
+        qs = build_question_stats(exam_data, [res_data])
+        if not qs:
+            continue
+        ts = build_topic_stats(qs)
+        for t in ts:
+            key = (t["subjectKey"], t["kazanim"])
+            entry = by_key.setdefault(key, {
+                "subjectKey": t["subjectKey"],
+                "kazanim": t["kazanim"],
+                "correct": 0, "wrong": 0, "blank": 0, "total": 0,
+                "history": [],
+            })
+            entry["correct"] += t["correct"]
+            entry["wrong"] += t["wrong"]
+            entry["blank"] += t["blank"]
+            entry["total"] += t["total"]
+            entry["history"].append({
+                "examId": row["exam_id"],
+                "examName": row["exam_name"],
+                "examDate": row["exam_date"],
+                "rate": t["successRate"],
+            })
+
+    if not by_key:
+        return {"chronic": [], "resolved": [], "all": []}
+
+    all_items, chronic, resolved = [], [], []
+    for entry in by_key.values():
+        hist = entry["history"]
+        overall = round(entry["correct"] / entry["total"] * 100, 1) if entry["total"] else 0.0
+        first_rate = hist[0]["rate"]
+        latest_rate = hist[-1]["rate"]
+        delta = round(latest_rate - first_rate, 1) if len(hist) >= 2 else 0.0
+        consec_weak = 0
+        for h in reversed(hist):
+            if h["rate"] < 50:
+                consec_weak += 1
+            else:
+                break
+        had_weak_before = any(h["rate"] < 60 for h in hist[:-1])
+        if len(hist) >= 2 and (consec_weak >= 2 or (overall < 50 and latest_rate < 50)):
+            status = "chronic"
+        elif len(hist) >= 2 and had_weak_before and latest_rate >= 80:
+            status = "resolved"
+        elif len(hist) >= 2 and delta >= 15:
+            status = "improving"
+        elif len(hist) >= 2 and delta <= -15:
+            status = "declining"
+        else:
+            status = "stable"
+
+        item = {
+            "subjectKey": entry["subjectKey"],
+            "kazanim": entry["kazanim"],
+            "examCount": len(hist),
+            "correct": entry["correct"],
+            "wrong": entry["wrong"],
+            "blank": entry["blank"],
+            "total": entry["total"],
+            "overallRate": overall,
+            "firstRate": first_rate,
+            "latestRate": latest_rate,
+            "delta": delta,
+            "consecutiveWeak": consec_weak,
+            "status": status,
+        }
+        all_items.append(item)
+        if status == "chronic":
+            chronic.append(item)
+        elif status == "resolved":
+            resolved.append(item)
+
+    chronic.sort(key=lambda x: (x["overallRate"], -x["examCount"]))
+    resolved.sort(key=lambda x: -x["delta"])
+    all_items.sort(key=lambda x: (0 if x["status"] == "chronic" else 1, x["overallRate"], -x["examCount"]))
+    return {"chronic": chronic[:12], "resolved": resolved[:10], "all": all_items[:60]}
+
+
+def _student_class_latest_nets(db, st, general_results):
+    """Hedef Simülatörü için en son Genel Denemedeki sınıf net dağılımı (anonim sayılar)."""
+    if not st or not st["class_name"] or not general_results:
+        return []
+    latest_exam_id = general_results[0]["examId"]
+    rows = db.execute(
+        "SELECT r.data_json FROM results r JOIN students s ON s.id = r.student_id "
+        "WHERE r.exam_id = ? AND s.organization_id = ? AND s.class_name = ?",
+        (latest_exam_id, st["organization_id"], st["class_name"]),
+    ).fetchall()
+    nets = [calc_total_net(json.loads(r["data_json"] or "{}").get("subjects", {})) for r in rows]
+    nets.sort(reverse=True)
+    return nets
+
+
+def _student_skills_and_practice(db, student_id):
+    """Öğrencinin beceri ustalık haritası (student_skills) ve pratik soru çözümü özeti."""
+    skills_list = []
+    try:
+        rows = db.execute(
+            "SELECT ss.skill_id, sk.name, ss.mastery_percentage, ss.attempts_count, "
+            "ss.distinct_patterns_count, ss.mastery_confirmed, ss.confirmed_at, ss.updated_at "
+            "FROM student_skills ss JOIN skills sk ON sk.id = ss.skill_id "
+            "WHERE ss.student_id = ? ORDER BY ss.mastery_percentage ASC, ss.attempts_count DESC LIMIT 30",
+            (student_id,),
+        ).fetchall()
+        for r in rows:
+            skills_list.append({
+                "skillId": r["skill_id"],
+                "name": r["name"],
+                "masteryPercentage": round(float(r["mastery_percentage"] or 0), 1),
+                "attemptsCount": r["attempts_count"] or 0,
+                "distinctPatternsCount": r["distinct_patterns_count"] or 0,
+                "masteryConfirmed": bool(r["mastery_confirmed"]),
+                "updatedAt": r["updated_at"],
+            })
+    except sqlite3.OperationalError:
+        skills_list = []
+
+    confirmed_cnt = sum(1 for x in skills_list if x["masteryConfirmed"])
+    avg_mastery = round(sum(x["masteryPercentage"] for x in skills_list) / len(skills_list), 1) if skills_list else None
+    skills_summary = {
+        "totalSkills": len(skills_list),
+        "confirmedCount": confirmed_cnt,
+        "avgMastery": avg_mastery,
+        "skills": skills_list,
+    }
+
+    practice_summary = {"totalAttempts": 0, "correctCount": 0, "accuracyRate": None, "lastAttemptAt": None}
+    try:
+        prow = db.execute(
+            "SELECT COUNT(*) AS total, SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS cor, "
+            "MAX(answered_at) AS last_at FROM student_question_attempts WHERE student_id = ?",
+            (student_id,),
+        ).fetchone()
+        if prow and (prow["total"] or 0) > 0:
+            tot = int(prow["total"])
+            cor = int(prow["cor"] or 0)
+            practice_summary = {
+                "totalAttempts": tot,
+                "correctCount": cor,
+                "accuracyRate": round(cor / tot * 100),
+                "lastAttemptAt": prow["last_at"],
+            }
+    except sqlite3.OperationalError:
+        pass
+    return skills_summary, practice_summary
 
 
 @app.route("/api/teacher/student/<int:student_id>")
@@ -9780,13 +10153,115 @@ def api_teacher_student_detail(student_id):
         return jsonify({"error": "Öğrenci kaydı bulunamadı."}), 404
     report["masteryTrend"] = _build_mastery_trend(db, student_id)
     st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
+    gen = report.get("generalResults") or []
     report["examRanks"] = {
         str(r["examId"]): _exam_ranks(db, r["examId"], st, r["totalNet"])
-        for r in report.get("generalResults") or []
+        for r in gen
     } if st else {}
     report["mySubject"] = _session_teacher_subject_key(db)
     report["teacherNotes"] = _student_teacher_notes(db, student_id, st)
+    report["parentStatus"] = _student_parent_status(db, student_id)
+    report["assignmentSummary"] = _student_assignment_summary(db, student_id, st)
+    report["examStrategy"] = _student_exam_strategy(gen, report.get("errorMemory"))
+    report["examBenchmarks"] = _student_exam_benchmarks(db, st, gen)
+    report["cumulativeTopics"] = _student_cumulative_topics(db, student_id)
+    report["classLatestNets"] = _student_class_latest_nets(db, st, gen)
+    skills_sum, practice_sum = _student_skills_and_practice(db, student_id)
+    report["skillsSummary"] = skills_sum
+    report["practiceSummary"] = practice_sum
     return jsonify(report)
+
+
+@app.route("/api/teacher/student/<int:student_id>/exam/<int:exam_id>/questions")
+@login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
+def api_teacher_student_exam_questions(student_id, exam_id):
+    """Bir öğrencinin seçili denemedeki soru-soru D/Y/B haritası ve
+    sınıf doğru yapılma oranına göre 'Kolay Soru Kaybı' analizi."""
+    db = get_db()
+    if not can_view_student_readonly(db, student_id):
+        return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
+    st = db.execute("SELECT id, class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
+    if not st:
+        return jsonify({"error": "Öğrenci bulunamadı."}), 404
+    row = db.execute(
+        "SELECT r.data_json, e.name AS exam_name, e.date AS exam_date, e.data_json AS exam_json "
+        "FROM results r JOIN exams e ON e.id = r.exam_id "
+        "WHERE r.student_id = ? AND r.exam_id = ?",
+        (student_id, exam_id),
+    ).fetchone()
+    if not row:
+        return jsonify({"error": "Bu deneme için öğrenci sonucu bulunamadı."}), 404
+
+    res_subjs = json.loads(row["data_json"] or "{}").get("subjects", {})
+    exam_data = json.loads(row["exam_json"] or "{}")
+    topic_map = exam_data.get("topicMap") or {}
+
+    # Sınıf arkadaşlarının aynı denemedeki cevapları (soru bazlı sınıf başarı % için)
+    cls_rows = db.execute(
+        "SELECT r.data_json FROM results r JOIN students s ON s.id = r.student_id "
+        "WHERE r.exam_id = ? AND s.organization_id = ? AND s.class_name = ?",
+        (exam_id, st["organization_id"], st["class_name"]),
+    ).fetchall()
+    cls_subjs_list = [json.loads(cr["data_json"] or "{}").get("subjects", {}) for cr in cls_rows]
+
+    order = ["turkce", "inkilap", "sosyal", "din", "ingilizce", "matematik", "fen"]
+    subj_keys = sorted(
+        {k for k, v in res_subjs.items() if (v or {}).get("answers")},
+        key=lambda k: (order.index(k) if k in order else 99, k),
+    )
+
+    subjects_out = []
+    tot_q = c_cnt = w_cnt = b_cnt = easy_loss_cnt = 0
+    for sk in subj_keys:
+        answers = (res_subjs.get(sk) or {}).get("answers") or []
+        t_entries = topic_map.get(sk) or []
+        q_list = []
+        for idx, ans in enumerate(answers):
+            if ans not in ("D", "Y", "B"):
+                continue
+            tot_q += 1
+            if ans == "D":
+                c_cnt += 1
+            elif ans == "Y":
+                w_cnt += 1
+            else:
+                b_cnt += 1
+
+            cls_c = cls_t = 0
+            for cs in cls_subjs_list:
+                ca = (cs.get(sk) or {}).get("answers")
+                if ca and idx < len(ca) and ca[idx] in ("D", "Y", "B"):
+                    cls_t += 1
+                    if ca[idx] == "D":
+                        cls_c += 1
+            cls_rate = round(cls_c / cls_t * 100) if cls_t >= 2 else None
+            easy_loss = bool(ans in ("Y", "B") and cls_rate is not None and cls_rate >= 70)
+            if easy_loss:
+                easy_loss_cnt += 1
+
+            t_entry = t_entries[idx] if idx < len(t_entries) and isinstance(t_entries[idx], dict) else {}
+            q_list.append({
+                "no": t_entry.get("dizilim") or (idx + 1),
+                "status": ans,
+                "kazanim": t_entry.get("kazanim") or None,
+                "classCorrectRate": cls_rate,
+                "easyLoss": easy_loss,
+            })
+        if q_list:
+            subjects_out.append({"subjectKey": sk, "questions": q_list})
+
+    return jsonify({
+        "examId": exam_id,
+        "examName": row["exam_name"],
+        "examDate": row["exam_date"],
+        "hasAnswers": tot_q > 0,
+        "totalQuestions": tot_q,
+        "correctCount": c_cnt,
+        "wrongCount": w_cnt,
+        "blankCount": b_cnt,
+        "easyLossCount": easy_loss_cnt,
+        "subjects": subjects_out,
+    })
 
 
 @app.route("/api/teacher/student/<int:student_id>/notes", methods=["GET", "POST"])
@@ -9803,19 +10278,21 @@ def api_teacher_student_notes(student_id):
     data = request.get_json(silent=True) or {}
     note = (data.get("note") or "").strip()[:1000]
     category = (data.get("category") or "genel").strip()[:40]
+    raw_due = (data.get("dueDate") or "").strip()[:10]
+    due_date = raw_due if re.match(r"^\d{4}-\d{2}-\d{2}$", raw_due) else None
     if not note:
         return jsonify({"error": "Not metni boş olamaz."}), 400
     _ensure_teacher_notes_table(db)
     db.execute(
-        "INSERT INTO teacher_student_notes (organization_id, student_id, teacher_user_id, category, note, created_at) "
-        "VALUES (?,?,?,?,?,?)",
-        (st["organization_id"], student_id, session["user_id"], category, note, datetime.now().isoformat(timespec="seconds")),
+        "INSERT INTO teacher_student_notes (organization_id, student_id, teacher_user_id, category, note, due_date, status, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (st["organization_id"], student_id, session["user_id"], category, note, due_date, "open", datetime.now().isoformat(timespec="seconds")),
     )
     db.commit()
     return jsonify({"ok": True, "notes": _student_teacher_notes(db, student_id, st)})
 
 
-@app.route("/api/teacher/student/<int:student_id>/notes/<int:note_id>", methods=["DELETE"])
+@app.route("/api/teacher/student/<int:student_id>/notes/<int:note_id>", methods=["PATCH", "DELETE"])
 @login_required(role=("teacher", "admin", "super_admin"), permission="students.view")
 def api_teacher_delete_student_note(student_id, note_id):
     db = get_db()
@@ -9823,9 +10300,20 @@ def api_teacher_delete_student_note(student_id, note_id):
         return jsonify({"error": "Bu öğrenciye erişim yetkiniz yok."}), 403
     st = db.execute("SELECT class_name, organization_id FROM students WHERE id = ?", (student_id,)).fetchone()
     _ensure_teacher_notes_table(db)
-    row = db.execute("SELECT teacher_user_id FROM teacher_student_notes WHERE id = ? AND student_id = ?", (note_id, student_id)).fetchone()
+    row = db.execute("SELECT teacher_user_id, COALESCE(status, 'open') AS status FROM teacher_student_notes WHERE id = ? AND student_id = ?", (note_id, student_id)).fetchone()
     if not row:
         return jsonify({"error": "Not bulunamadı."}), 404
+    is_homeroom = session.get("role") == "teacher" and st and session.get("homeroom_class_name") == st["class_name"]
+    if request.method == "PATCH":
+        if session.get("role") not in ("admin", "super_admin") and not is_homeroom and row["teacher_user_id"] != session.get("user_id"):
+            return jsonify({"error": "Bu hedefin durumunu güncelleme yetkiniz yok."}), 403
+        data = request.get_json(silent=True) or {}
+        new_status = data.get("status")
+        if new_status not in ("open", "done"):
+            new_status = "done" if row["status"] == "open" else "open"
+        db.execute("UPDATE teacher_student_notes SET status = ? WHERE id = ?", (new_status, note_id))
+        db.commit()
+        return jsonify({"ok": True, "notes": _student_teacher_notes(db, student_id, st)})
     if session.get("role") not in ("admin", "super_admin") and row["teacher_user_id"] != session.get("user_id"):
         return jsonify({"error": "Yalnızca kendi eklediğiniz notu silebilirsiniz."}), 403
     db.execute("DELETE FROM teacher_student_notes WHERE id = ?", (note_id,))

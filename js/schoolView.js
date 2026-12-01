@@ -724,30 +724,116 @@ const SchoolView = {
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Öğrenci profili alınamadı.');
 
-      const trendRows = d.netTrend.map(t => `
+      const gen = d.generalResults || [];
+      const last = gen[0];
+      const prev = gen[1];
+      const diff = (last && prev) ? Math.round((last.totalNet - prev.totalNet) * 100) / 100 : null;
+      const diffTxt = diff == null ? '' : diff > 0 ? ` (+${diff})` : diff < 0 ? ` (${diff})` : '';
+      const parentSt = d.parentStatus || {};
+      const assignSt = d.assignmentSummary || {};
+      const strat = d.examStrategy && d.examStrategy.latest;
+      const stab = d.examStrategy && d.examStrategy.stability;
+      const cum = d.cumulativeTopics || {};
+      const skills = d.skillsSummary || {};
+      const prac = d.practiceSummary || {};
+
+      const trendRows = (d.netTrend || []).map(t => `
         <tr style="border-top:1px solid var(--bg-glass-border)">
           <td style="padding:6px">${_svEscapeHtml(t.examName)}</td>
           <td style="padding:6px">${_svEscapeHtml(t.examDate || '-')}</td>
           <td style="padding:6px"><b>${t.totalNet}</b></td>
         </tr>`).join('');
 
-      const topicRows = (d.latestExamTopicStats || []).slice(0, 20).map(t => `
+      const subjRows = Object.entries(d.subjectDetails || {}).map(([k, st]) => `
         <tr style="border-top:1px solid var(--bg-glass-border)">
-          <td style="padding:6px">${_svEscapeHtml(t.kazanim)}</td>
-          <td style="padding:6px">%${t.successRate}</td>
+          <td style="padding:6px;font-weight:600">${_svEscapeHtml(k)}</td>
+          <td style="padding:6px"><b>${st.avgNet}</b></td>
+          <td style="padding:6px">${st.latestNet}</td>
+          <td style="padding:6px">${st.totalCorrect}D / ${st.totalWrong}Y / ${st.totalBlank}B</td>
+          <td style="padding:6px"><b>%${st.accuracyRate}</b></td>
         </tr>`).join('');
 
-      const examOptions = d.results.map(r => `<option value="${r.examId}" ${r.examId === d.topicStatsExamId ? 'selected' : ''}>${_svEscapeHtml(r.examName)}</option>`).join('');
+      const topicRows = (d.latestExamTopicStats || []).slice(0, 20).map(t => `
+        <tr style="border-top:1px solid var(--bg-glass-border)">
+          <td style="padding:6px">${_svEscapeHtml(t.subjectKey || '-')}</td>
+          <td style="padding:6px">${_svEscapeHtml(t.kazanim)}</td>
+          <td style="padding:6px"><b>%${t.successRate}</b></td>
+          <td style="padding:6px">${t.correct}D / ${t.wrong}Y / ${t.blank}B</td>
+        </tr>`).join('');
+
+      const chronicHtml = (cum.chronic && cum.chronic.length) ? `
+        <div class="card mt-2">
+          <div class="card-header"><h3 class="card-title"><span class="card-icon">🔴</span> Kronik Zayıf Kazanımlar (${cum.chronic.length})</h3></div>
+          <div class="table-wrapper"><table style="width:100%;border-collapse:collapse;font-size:13px">
+            <tr style="text-align:left;color:var(--text-muted)"><th style="padding:6px">Ders</th><th style="padding:6px">Kazanım</th><th style="padding:6px">Deneme</th><th style="padding:6px">Genel %</th></tr>
+            ${cum.chronic.slice(0, 8).map(c => `<tr style="border-top:1px solid var(--bg-glass-border)"><td style="padding:6px">${_svEscapeHtml(c.subjectKey)}</td><td style="padding:6px">${_svEscapeHtml(c.kazanim)}</td><td style="padding:6px">${c.examCount}</td><td style="padding:6px;color:#ef4444;font-weight:700">%${c.overallRate}</td></tr>`).join('')}
+          </table></div>
+        </div>` : '';
+
+      const skillsHtml = (skills.totalSkills || prac.totalAttempts) ? `
+        <div class="card mt-2">
+          <div class="card-header"><h3 class="card-title"><span class="card-icon">🧩</span> Beceri Ustalığı &amp; Pratik Havuzu</h3></div>
+          <p class="text-muted" style="font-size:13px">
+            İzlenen Beceri: <b>${skills.totalSkills || 0}</b> · Onaylı Ustalık: <b>${skills.confirmedCount || 0}</b>
+            ${prac.totalAttempts ? ` · Pratik Soru: <b>${prac.totalAttempts}</b> (%${prac.accuracyRate} doğruluk)` : ''}
+          </p>
+          ${(skills.skills || []).length ? `
+          <div class="table-wrapper mt-1"><table style="width:100%;border-collapse:collapse;font-size:13px">
+            <tr style="text-align:left;color:var(--text-muted)"><th style="padding:6px">Beceri</th><th style="padding:6px">Ustalık</th><th style="padding:6px">Deneme</th><th style="padding:6px">Durum</th></tr>
+            ${skills.skills.slice(0, 10).map(sk => `<tr style="border-top:1px solid var(--bg-glass-border)"><td style="padding:6px">${_svEscapeHtml(sk.name)}</td><td style="padding:6px"><b>%${sk.masteryPercentage}</b></td><td style="padding:6px">${sk.attemptsCount}</td><td style="padding:6px">${sk.masteryConfirmed ? '✅ Onaylı' : '⏳ Gelişiyor'}</td></tr>`).join('')}
+          </table></div>` : ''}
+        </div>` : '';
+
+      const notesHtml = (d.teacherNotes && d.teacherNotes.length) ? `
+        <div class="card mt-2">
+          <div class="card-header"><h3 class="card-title"><span class="card-icon">📝</span> Bireysel Gelişim Planı &amp; Gözlem Notları (${d.teacherNotes.length})</h3></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${d.teacherNotes.slice(0, 10).map(n => `
+              <div style="padding:8px 10px;border:1px solid var(--bg-glass-border);border-radius:8px;font-size:13px;opacity:${n.status === 'done' ? '0.68' : '1'}">
+                <div><b>${n.status === 'done' ? '✅' : '🎯'} [${_svEscapeHtml(n.category)}]</b> ${_svEscapeHtml(n.teacherName)}${n.dueDate ? ` · Hedef: <b>${_svEscapeHtml(n.dueDate)}</b>` : ''}</div>
+                <div style="margin-top:3px;${n.status === 'done' ? 'text-decoration:line-through' : ''}">${_svEscapeHtml(n.note)}</div>
+              </div>`).join('')}
+          </div>
+        </div>` : '';
+
+      const examOptions = (d.topicExams && d.topicExams.length ? d.topicExams : d.results || [])
+        .map(r => `<option value="${r.examId}" ${r.examId === d.topicStatsExamId ? 'selected' : ''}>${_svEscapeHtml(r.examName)}</option>`).join('');
+      const karnePdf = `/api/teacher/omr/reports/karne?studentId=${studentId}&format=pdf${q ? '&' + q.slice(1) : ''}`;
+      const karneXls = `/api/teacher/omr/reports/karne?studentId=${studentId}&format=xlsx${q ? '&' + q.slice(1) : ''}`;
 
       container.innerHTML = `
         ${this._banner()}
         <div class="card mt-2">
-          <div class="card-header">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
             <h3 class="card-title"><span class="card-icon">🎓</span> ${_svEscapeHtml(d.student.firstName)} ${_svEscapeHtml(d.student.lastName)}</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <a class="btn btn-secondary btn-sm" href="${karnePdf}" target="_blank">📄 Karne PDF</a>
+              <a class="btn btn-secondary btn-sm" href="${karneXls}" target="_blank">📊 Karne Excel</a>
+            </div>
           </div>
-          <p class="text-muted">Sınıf: ${_svEscapeHtml(d.student.className || '-')} · Okul No: ${_svEscapeHtml(d.student.schoolNumber || '-')}</p>
-          <p class="text-muted">Ortalama Net: <b>${d.averageNet ?? '-'}</b> · En İyi: <b>${d.bestNet ?? '-'}</b> · Deneme Sayısı: <b>${d.examCount}</b></p>
+          <p class="text-muted">
+            Sınıf: <b>${_svEscapeHtml(d.student.className || '-')}</b> · Okul No: <b>${_svEscapeHtml(d.student.schoolNumber || '-')}</b>
+            · ${parentSt.linked ? '👨‍👩‍👦 Veli Bağlı' : '⚠️ Veli Kaydı Yok'}
+            ${stab ? ` · 📊 ${_svEscapeHtml(stab.label)} (±${stab.stdDev})` : ''}
+          </p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px">
+            <div class="stat-card" style="padding:10px"><div class="text-muted" style="font-size:11.5px">Son Deneme Neti</div><div style="font-size:18px;font-weight:800">${last ? last.totalNet : '-'}${diffTxt}</div></div>
+            <div class="stat-card" style="padding:10px"><div class="text-muted" style="font-size:11.5px">Ortalama / En İyi</div><div style="font-size:18px;font-weight:800">${d.averageNet ?? '-'} / ${d.bestNet ?? '-'}</div></div>
+            <div class="stat-card" style="padding:10px"><div class="text-muted" style="font-size:11.5px">Pusula Skoru</div><div style="font-size:18px;font-weight:800">${(d.scoreBreakdown && d.scoreBreakdown.overall != null) ? d.scoreBreakdown.overall + '/100' : '-'}</div></div>
+            <div class="stat-card" style="padding:10px"><div class="text-muted" style="font-size:11.5px">Ödev Tamamlama</div><div style="font-size:18px;font-weight:800">${assignSt.total ? `%${assignSt.completionRate} (${assignSt.submitted}/${assignSt.total})` : '-'}</div></div>
+          </div>
+          ${strat ? `<p class="text-muted mt-2" style="font-size:12.5px">🎯 <b>${_svEscapeHtml(strat.profileLabel)}:</b> ${_svEscapeHtml(strat.profileNote)}</p>` : ''}
         </div>
+
+        ${subjRows ? `
+        <div class="card mt-2">
+          <div class="card-header"><h3 class="card-title"><span class="card-icon">📚</span> Ders Bazlı Genel Performans</h3></div>
+          <div class="table-wrapper"><table style="width:100%;border-collapse:collapse;font-size:13px">
+            <tr style="text-align:left;color:var(--text-muted)"><th style="padding:6px">Ders</th><th style="padding:6px">Ort. Net</th><th style="padding:6px">Son Net</th><th style="padding:6px">D / Y / B</th><th style="padding:6px">Doğruluk</th></tr>
+            ${subjRows}
+          </table></div>
+        </div>` : ''}
+
         <div class="card mt-2">
           <div class="card-header"><h3 class="card-title"><span class="card-icon">📈</span> Net Trendi</h3></div>
           <div class="table-wrapper"><table style="width:100%;border-collapse:collapse;font-size:13px">
@@ -755,6 +841,10 @@ const SchoolView = {
             ${trendRows}
           </table></div>
         </div>
+
+        ${chronicHtml}
+        ${skillsHtml}
+
         <div class="card mt-2">
           <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Konu Analizi</h3></div>
           <label class="form-label">Deneme Seç</label>
@@ -762,10 +852,12 @@ const SchoolView = {
             ${examOptions}
           </select>
           <div class="table-wrapper mt-2"><table style="width:100%;border-collapse:collapse;font-size:13px">
-            <tr style="text-align:left;color:var(--text-muted)"><th style="padding:6px">Kazanım</th><th style="padding:6px">Başarı</th></tr>
-            ${topicRows}
+            <tr style="text-align:left;color:var(--text-muted)"><th style="padding:6px">Ders</th><th style="padding:6px">Kazanım</th><th style="padding:6px">Başarı</th><th style="padding:6px">D / Y / B</th></tr>
+            ${topicRows || '<tr><td colspan="4" class="text-muted" style="padding:10px">Bu deneme için kazanım verisi bulunmuyor.</td></tr>'}
           </table></div>
-        </div>`;
+        </div>
+
+        ${notesHtml}`;
     } catch (err) {
       container.innerHTML = `${this._banner()}<p class="text-muted mt-2">❌ ${_svEscapeHtml(err.message)}</p>`;
     }

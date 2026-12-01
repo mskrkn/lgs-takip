@@ -1,5 +1,7 @@
     let currentExamId = null;
     let studentTrendChart = null;
+    let studentRankChart = null;
+    let studentTrendSubject = 'ALL';
     let studentMasteryChart = null, studentMasteryTrend = [], studentMasteryKazanim = null;
     let studentMasteryResults = [], studentMasterySubject = 'ALL'; // Kazanım Denemeleri sekmesi + ders filtresi
     let studentScoreRadarChart = null;
@@ -55,6 +57,7 @@
         <th class="eh-exam" title="${escapeHtml(r.examName)}">
           <span class="eh-exam-name">${escapeHtml(r.examName)}</span>
           <span class="eh-exam-date">${fmtD(r.examDate)}</span>
+          <button type="button" class="sd-mini-act tc-no-print" style="margin-top:4px" onclick="openStudentExamQuestionMap(currentStudentDetailData && currentStudentDetailData.student && currentStudentDetailData.student.id, ${r.examId})" title="Soru-soru cevap haritası ve kolay soru kayıpları">🔍 Sorular</button>
         </th>`).join('');
       const totalRow = exams.map((r, i) => {
         const older = exams[i + 1];
@@ -3131,7 +3134,7 @@
           <div class="quadrant q-sw" style="--q: var(--ep-rose)">
             <span class="q-dir">GÜNEY-BATI</span>
             <h4 class="q-heading">Öncelikli Çalışma</h4>
-            ${list(compass.priority, 'Acil öncelik yok', p => `<li>${escapeHtml(p.kazanim)} <b>%${p.successRate}</b></li>`)}
+            ${list(compass.priority, 'Acil öncelik yok', p => `<li style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span>${escapeHtml(p.kazanim)} <b>%${p.successRate}</b></span><button type="button" class="sd-mini-act tc-no-print" data-assign-subj="${escapeHtml(p.subjectKey || '')}" data-assign-kaz="${escapeHtml(p.kazanim || '')}" onclick="assignKazanimFromBtn(this)" title="Bu kazanımdan ödev ata">📋 Ödev</button></li>`)}
           </div>
           <div class="quadrant q-se" style="--q: var(--ep-amber)">
             <span class="q-dir">GÜNEY-DOĞU</span>
@@ -3195,6 +3198,7 @@
 
     function destroyStudentCharts() {
       if (studentTrendChart) { studentTrendChart.destroy(); studentTrendChart = null; }
+      if (studentRankChart) { studentRankChart.destroy(); studentRankChart = null; }
       if (studentSubjectChart) { studentSubjectChart.destroy(); studentSubjectChart = null; }
       if (studentScoreRadarChart) { studentScoreRadarChart.destroy(); studentScoreRadarChart = null; }
       if (studentMasteryChart) { studentMasteryChart.destroy(); studentMasteryChart = null; }
@@ -3215,6 +3219,7 @@
       // Sekme değiştiğinde Chart boyutlarını yeniden ayarla
       setTimeout(() => {
         if (studentTrendChart) studentTrendChart.resize();
+        if (studentRankChart) studentRankChart.resize();
         if (studentSubjectChart) studentSubjectChart.resize();
         if (studentScoreRadarChart) studentScoreRadarChart.resize();
         if (studentMasteryChart) studentMasteryChart.resize();
@@ -3337,9 +3342,18 @@
     }
 
     function topicsCardHtml(data) {
+      const sid = data.student && data.student.id;
+      const eid = data.topicStatsExamId;
       return `
-          <div class="card">
-            <div class="card-header" style="flex-wrap:wrap;gap:8px"><h4 class="card-title">🎯 Kazanım ve Konu Başarıları</h4>${topicExamPicker(data)}</div>
+          ${renderCumulativeTopicsHtml(data)}
+          <div class="card${(data.cumulativeTopics && data.cumulativeTopics.all && data.cumulativeTopics.all.length) ? ' mt-2' : ''}">
+            <div class="card-header" style="flex-wrap:wrap;gap:8px;display:flex;justify-content:space-between;align-items:center">
+              <h4 class="card-title">🎯 Seçili Deneme: Kazanım ve Konu Başarıları</h4>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                ${topicExamPicker(data)}
+                ${(sid && eid) ? `<button type="button" class="btn btn-secondary btn-sm tc-no-print" onclick="openStudentExamQuestionMap(${sid}, ${eid})">🔍 Soru-Soru İncele</button>` : ''}
+              </div>
+            </div>
             ${data.latestExamTopicStats && data.latestExamTopicStats.length ? `
             <div class="table-wrapper" style="margin-top:10px">
               <table class="simple-table">
@@ -3349,6 +3363,7 @@
                     <th>Kazanım / Konu</th>
                     <th>Başarı Durumu</th>
                     <th>D / Y / B</th>
+                    <th class="tc-no-print" style="text-align:right">Aksiyon</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3368,6 +3383,9 @@
                           </div>
                         </td>
                         <td>${t.correct} Doğru / ${t.wrong} Yanlış / ${t.blank} Boş</td>
+                        <td class="tc-no-print" style="text-align:right">
+                          ${t.successRate < 75 ? `<button type="button" class="sd-mini-act" data-assign-subj="${escapeHtml(t.subjectKey || '')}" data-assign-kaz="${escapeHtml(t.kazanim || '')}" onclick="assignKazanimFromBtn(this)">📋 Ödev Ata</button>` : '<span class="text-muted" style="font-size:11.5px">✓ İyi</span>'}
+                        </td>
                       </tr>
                     `;
                   }).join('')}
@@ -3390,6 +3408,753 @@
       } finally {
         host.style.opacity = '';
       }
+    }
+
+    // ---- Öğrenci Karnesi Faz 1 Yardımcıları ----
+    function getNavigableStudents(className) {
+      const list = Array.isArray(allStudents) ? allStudents : [];
+      if (!list.length) return [];
+      const sameClass = className ? list.filter(x => x.class_name === className) : [];
+      const pool = sameClass.length ? sameClass : list;
+      return [...pool].sort((a, b) => {
+        const na = `${a.first_name || ''} ${a.last_name || ''}`.trim();
+        const nb = `${b.first_name || ''} ${b.last_name || ''}`.trim();
+        return na.localeCompare(nb, 'tr');
+      });
+    }
+
+    function updateStudentPrevNextButtons(studentId, className) {
+      const grp = document.getElementById('sd-prev-next-group');
+      const prevBtn = document.getElementById('sd-prev-btn');
+      const nextBtn = document.getElementById('sd-next-btn');
+      const posEl = document.getElementById('sd-nav-pos');
+      if (!grp || !prevBtn || !nextBtn || !posEl) return;
+      const list = getNavigableStudents(className);
+      const idx = list.findIndex(x => Number(x.id) === Number(studentId));
+      if (idx < 0 || list.length < 2) {
+        grp.style.display = 'none';
+        return;
+      }
+      grp.style.display = 'inline-flex';
+      prevBtn.disabled = idx <= 0;
+      nextBtn.disabled = idx >= list.length - 1;
+      posEl.textContent = `${idx + 1} / ${list.length}`;
+    }
+
+    function navigateRelativeStudent(delta) {
+      const d = currentStudentDetailData;
+      if (!d || !d.student) return;
+      const list = getNavigableStudents(d.student.className);
+      const idx = list.findIndex(x => Number(x.id) === Number(d.student.id));
+      const target = list[idx + delta];
+      if (!target) return;
+      openStudentDetail(target.id, `${target.first_name || ''} ${target.last_name || ''}`.trim());
+    }
+
+    async function copyParentSummaryForCurrentStudent() {
+      const d = currentStudentDetailData;
+      if (!d || !d.student) return;
+      const s = d.student;
+      const gen = d.generalResults || [];
+      const last = gen[0];
+      const prev = gen[1];
+      const lines = [
+        `📊 EduPusula Öğrenci Gelişim Özeti — ${s.firstName} ${s.lastName} (${s.className || '-'})`,
+      ];
+      if (last) {
+        const diff = prev ? Math.round((last.totalNet - prev.totalNet) * 100) / 100 : null;
+        const diffTxt = diff == null ? '' : diff > 0 ? ` (+${diff} net yükseliş)` : diff < 0 ? ` (${diff} net değişim)` : ' (sabit)';
+        lines.push(`• Son Deneme (${last.examName}): ${last.totalNet} Net${diffTxt}`);
+      }
+      if (d.averageNet != null) lines.push(`• Genel Ortalama: ${d.averageNet} Net (En yüksek: ${d.bestNet ?? '-'})`);
+      if (d.strongestSubject) lines.push(`• Güçlü Ders: ${subjectName(d.strongestSubject)}`);
+      if (d.weakestSubject) lines.push(`• Desteklenmesi Gereken Ders: ${subjectName(d.weakestSubject)}`);
+      const weakTopic = (d.latestExamTopicStats || []).find(t => t.successRate < 60);
+      if (weakTopic) lines.push(`• Bu Hafta Odak Kazanım: ${subjectName(weakTopic.subjectKey)} — ${weakTopic.kazanim} (%${weakTopic.successRate})`);
+      if (d.assignmentSummary && d.assignmentSummary.total > 0) {
+        lines.push(`• Ödev Takibi: ${d.assignmentSummary.submitted}/${d.assignmentSummary.total} ödev tamamlandı (%${d.assignmentSummary.completionRate}).`);
+      }
+      const text = lines.join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        if (typeof showToast === 'function') showToast('Veli özeti panoya kopyalandı.', 'success');
+        else alert('Veli özeti panoya kopyalandı.');
+      } catch (_) {
+        prompt('Veli özetini kopyalayın:', text);
+      }
+    }
+
+    function renderBranchSpotlightHtml(data) {
+      const key = data.mySubject;
+      if (!key || !data.subjectDetails || !data.subjectDetails[key]) return '';
+      const stat = data.subjectDetails[key];
+      const clsAvg = (data.classSubjectAverages && data.classSubjectAverages[key] != null) ? data.classSubjectAverages[key] : null;
+      const diffCls = clsAvg != null ? Math.round((stat.latestNet - clsAvg) * 100) / 100 : null;
+      const diffClsHtml = diffCls == null ? '-' : diffCls >= 0
+        ? `<span class="net-up">+${diffCls} net</span>`
+        : `<span class="net-down">${diffCls} net</span>`;
+      const weakTopics = (data.latestExamTopicStats || [])
+        .filter(t => t.subjectKey === key && t.successRate < 70)
+        .slice(0, 2);
+      return `
+        <div class="sd-spotlight">
+          <div class="sd-spotlight-head">
+            <div class="sd-spotlight-title">📌 Sizin Dersiniz: ${escapeHtml(subjectName(key))}</div>
+            <button type="button" class="tc-no-print btn btn-secondary btn-sm" onclick="switchStudentModalTab('growth'); setStudentTrendSubject('${escapeHtml(key)}');">📈 ${escapeHtml(subjectName(key))} Trendini Gör</button>
+          </div>
+          <div class="sd-spotlight-metrics">
+            <div class="sd-sp-tile"><div class="l">Son Deneme Neti</div><div class="v">${stat.latestNet}</div></div>
+            <div class="sd-sp-tile"><div class="l">Ders Ortalaması</div><div class="v">${stat.avgNet}</div></div>
+            <div class="sd-sp-tile"><div class="l">Sınıf Ort. Farkı</div><div class="v">${diffClsHtml}</div></div>
+            <div class="sd-sp-tile"><div class="l">Doğruluk Oranı</div><div class="v">%${stat.accuracyRate}</div></div>
+          </div>
+          ${weakTopics.length ? `
+          <div class="sd-spotlight-weak">
+            <strong>Öncelikli Kazanımlar:</strong>
+            ${weakTopics.map(t => `<span class="sd-weak-chip">${escapeHtml(t.kazanim)} · %${t.successRate}</span>`).join('')}
+          </div>` : ''}
+        </div>`;
+    }
+
+    function renderAssignmentDisciplineHtml(data) {
+      const a = data.assignmentSummary;
+      if (!a || !a.total) {
+        return `
+          <div class="card mt-2">
+            <div class="card-header"><h4 class="card-title">📋 Ödev &amp; Çalışma Disiplini</h4></div>
+            <p class="text-muted" style="font-size:13px">Bu öğrencinin sınıfına atanmış aktif ödev bulunmuyor.</p>
+          </div>`;
+      }
+      const gen = data.generalResults || [];
+      const netDiff = (gen[0] && gen[1]) ? Math.round((gen[0].totalNet - gen[1].totalNet) * 100) / 100 : null;
+      let corrHtml = '';
+      if (a.pending >= 2 && netDiff != null && netDiff < -1) {
+        corrHtml = `<div class="sd-corr-note">⚠️ Çaba-Sonuç Uyarısı: ${a.pending} bekleyen ödev var ve son denemede net ${netDiff} düştü. Ödev takibi önceliklendirilmeli.</div>`;
+      } else if (a.completionRate >= 85 && (netDiff == null || netDiff >= 0)) {
+        corrHtml = `<div class="sd-corr-note is-good">✅ Güçlü Disiplin: Ödev tamamlama %${a.completionRate}${a.avgAccuracy != null ? ` (ortalama ödev doğruluğu %${a.avgAccuracy})` : ''}.</div>`;
+      }
+      const statusBadge = (st) => st === 'done'
+        ? '<span class="sd-status-pill is-done">✓ Tamamlandı</span>'
+        : st === 'partial'
+        ? '<span class="sd-status-pill is-partial">◐ Yarım</span>'
+        : '<span class="sd-status-pill is-pending">⏳ Bekliyor</span>';
+
+      return `
+        <div class="card mt-2">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h4 class="card-title">📋 Ödev &amp; Çalışma Disiplini</h4>
+            <span class="text-muted" style="font-size:12.5px">Tamamlanan: <b>${a.submitted}/${a.total}</b> (%${a.completionRate})${a.avgAccuracy != null ? ` · Ort. Doğruluk: <b>%${a.avgAccuracy}</b>` : ''}</span>
+          </div>
+          <div class="sd-assign-list">
+            ${(a.recent || []).map(item => `
+              <div class="sd-assign-row">
+                <div>
+                  <strong>${escapeHtml(item.title)}</strong>
+                  <span class="text-muted" style="font-size:11.5px;margin-left:6px">${item.dueDate ? 'Son tarih: ' + escapeHtml(String(item.dueDate).slice(0, 10)) : ''}${item.questionCount ? ` · ${item.answered}/${item.questionCount} soru` : ''}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                  ${item.accuracy != null ? `<span style="font-size:12px;font-weight:700;color:#0F766E">%${item.accuracy}</span>` : ''}
+                  ${statusBadge(item.status)}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          ${corrHtml}
+        </div>`;
+    }
+
+    function renderExamStrategyHtml(data) {
+      const st = data.examStrategy;
+      if (!st || !st.latest) return '';
+      const l = st.latest;
+      const cls = l.profile === 'risky' ? 'is-risky' : l.profile === 'cautious' ? 'is-cautious' : 'is-balanced';
+      const icon = l.profile === 'risky' ? '⚡' : l.profile === 'cautious' ? '⏱️' : '⚖️';
+      return `
+        <div class="card">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h4 class="card-title">🎯 Sınav Stratejisi &amp; Kayıp Net Analizi</h4>
+            <span class="text-muted" style="font-size:12px">${escapeHtml(l.examName || 'Son Deneme')} (${st.penaltyDivisor} Yanlış = 1 Doğru)</span>
+          </div>
+          <div class="summary-tile-grid" style="margin-top:8px">
+            <div class="summary-tile"><div class="label">Son Deneme D / Y / B</div><div class="value" style="font-size:17px">${l.correct}D · ${l.wrong}Y · ${l.blank}B</div></div>
+            <div class="summary-tile"><div class="label">Yanlışların Götürdüğü Net</div><div class="value" style="color:#dc2626">-${l.lostNetByWrong} Net</div></div>
+            <div class="summary-tile"><div class="label">Tüm Denemeler Kayıp Net</div><div class="value" style="color:#b91c1c">-${st.overall.lostNetByWrong} Net</div></div>
+            ${l.dikkatCount > 0 ? `<div class="summary-tile"><div class="label">Dikkat Hataları Düzelse</div><div class="value" style="color:#16a34a">+${l.dikkatGainIfCorrect} Net</div></div>` : ''}
+          </div>
+          <div class="sd-strategy-banner ${cls}">
+            <div><strong>${icon} ${escapeHtml(l.profileLabel)}:</strong> ${escapeHtml(l.profileNote)}</div>
+          </div>
+        </div>`;
+    }
+
+    function renderErrorMemoryDetailsHtml(em) {
+      if (!em) return '';
+      const cols = [
+        { title: '🥇 Dikkat Hataları', color: '#b45309', items: em.dikkatHatalari || [], empty: 'Dikkat hatası grubunda kazanım yok.', canAssign: false },
+        { title: '🥈 İşlem Hataları', color: '#1d4ed8', items: em.islemHatalari || [], empty: 'İşlem hatası grubunda kazanım yok.', canAssign: true },
+        { title: '🥉 Konu Eksikliği', color: '#b91c1c', items: em.konuEksikligi || [], empty: 'Konu eksikliği grubunda kazanım yok.', canAssign: true },
+      ];
+      return `
+        <div class="sd-err-groups">
+          ${cols.map(col => `
+            <div class="sd-err-col">
+              <h5 style="color:${col.color}"><span>${col.title}</span><span>${col.items.length}</span></h5>
+              ${col.items.length ? `
+                <ul class="sd-err-list">
+                  ${col.items.map(it => `
+                    <li>
+                      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
+                        <span><strong>${escapeHtml(subjectName(it.subjectKey))}</strong> · ${escapeHtml(it.kazanim)}</span>
+                        ${col.canAssign ? `<button type="button" class="sd-mini-act tc-no-print" data-assign-subj="${escapeHtml(it.subjectKey || '')}" data-assign-kaz="${escapeHtml(it.kazanim || '')}" onclick="assignKazanimFromBtn(this)">📋 Ödev</button>` : ''}
+                      </div>
+                      <div class="sd-err-meta">
+                        <span>${it.historicalRate != null ? `Geçmiş başarı: %${it.historicalRate}` : 'İlk kez karşılaşıldı'}</span>
+                        <span style="color:#dc2626;font-weight:700">Son: Yanlış</span>
+                      </div>
+                    </li>
+                  `).join('')}
+                </ul>` : `<p class="text-muted" style="font-size:12px;margin:0">${col.empty}</p>`}
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    // ---- Öğrenci Karnesi Faz 2: Tek Tık Ödev, Kümülatif Kazanım, Soru-Soru İnceleme, Hedef Simülatörü, Veli Rehberi ----
+    function assignKazanimFromBtn(btn) {
+      if (!btn) return;
+      const subjectKey = btn.dataset.assignSubj || '';
+      const kazanim = btn.dataset.assignKaz || '';
+      const className = (currentStudentDetailData && currentStudentDetailData.student && currentStudentDetailData.student.className) || '';
+      if (typeof window.openTargetedAssignmentFromKazanim === 'function') {
+        closeListModal();
+        window.openTargetedAssignmentFromKazanim({ className, subjectKey, kazanim });
+      }
+    }
+
+    function renderCumulativeTopicsHtml(data) {
+      const cum = data && data.cumulativeTopics;
+      if (!cum || !cum.all || !cum.all.length) return '';
+      const chronic = cum.chronic || [];
+      const resolved = cum.resolved || [];
+      const statusBadge = (st) => {
+        if (st === 'chronic') return '<span class="sd-trend-tag is-chronic">🔴 Kronik</span>';
+        if (st === 'resolved') return '<span class="sd-trend-tag is-resolved">🟢 Kapandı</span>';
+        if (st === 'improving') return '<span class="sd-trend-tag is-improving">↗ Yükseliyor</span>';
+        if (st === 'declining') return '<span class="sd-trend-tag is-declining">↘ Düşüyor</span>';
+        return '<span class="sd-trend-tag is-stable">● Sabit</span>';
+      };
+
+      const topBoxes = (chronic.length || resolved.length) ? `
+        <div class="sd-cum-grid">
+          <div class="sd-cum-box is-chronic">
+            <h5 style="color:#991B1B"><span>🔴 Kronik Zayıf Kazanımlar</span><span>${chronic.length}</span></h5>
+            ${chronic.length ? chronic.slice(0, 5).map(c => `
+              <div class="sd-cum-item">
+                <div>
+                  <strong>${escapeHtml(subjectName(c.subjectKey))}</strong> · ${escapeHtml(c.kazanim)}
+                  <div class="text-muted" style="font-size:11px">${c.examCount} denemede genel %${c.overallRate} · Son: %${c.latestRate}</div>
+                </div>
+                <button type="button" class="sd-mini-act tc-no-print" data-assign-subj="${escapeHtml(c.subjectKey)}" data-assign-kaz="${escapeHtml(c.kazanim)}" onclick="assignKazanimFromBtn(this)">📋 Ödev</button>
+              </div>
+            `).join('') : '<p class="text-muted" style="font-size:12px;margin:0">Üst üste tekrarlayan kronik kazanım yok 🎉</p>'}
+          </div>
+          <div class="sd-cum-box is-resolved">
+            <h5 style="color:#166534"><span>🟢 Kapanan Açıklar (Gelişim)</span><span>${resolved.length}</span></h5>
+            ${resolved.length ? resolved.slice(0, 5).map(r => `
+              <div class="sd-cum-item">
+                <div>
+                  <strong>${escapeHtml(subjectName(r.subjectKey))}</strong> · ${escapeHtml(r.kazanim)}
+                  <div class="text-muted" style="font-size:11px">%${r.firstRate} → %${r.latestRate} (${r.examCount} deneme)</div>
+                </div>
+                <span class="sd-trend-tag is-resolved">+${r.delta} puan</span>
+              </div>
+            `).join('') : '<p class="text-muted" style="font-size:12px;margin:0">Birden fazla denemede zayıftan %80+ seviyesine çıkan kazanım olduğunda burada görünür.</p>'}
+          </div>
+        </div>` : '';
+
+      const multiExam = cum.all.filter(x => x.examCount >= 2);
+      const listToShow = multiExam.length ? multiExam.slice(0, 20) : cum.all.slice(0, 15);
+      return `
+        <div class="card">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h4 class="card-title">📊 Dönemlik Kümülatif Kazanım Matrisi</h4>
+            <span class="text-muted" style="font-size:12px">${cum.all.length} kazanım izleniyor${multiExam.length ? ` · ${multiExam.length} kazanım 2+ denemede ölçüldü` : ''}</span>
+          </div>
+          ${topBoxes}
+          <div class="table-wrapper">
+            <table class="simple-table">
+              <thead>
+                <tr>
+                  <th>Ders</th>
+                  <th>Kazanım</th>
+                  <th>Deneme</th>
+                  <th>İlk → Son</th>
+                  <th>Genel %</th>
+                  <th>Durum</th>
+                  <th class="tc-no-print" style="text-align:right">Aksiyon</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${listToShow.map(item => `
+                  <tr>
+                    <td style="font-weight:700">${escapeHtml(subjectName(item.subjectKey))}</td>
+                    <td>${escapeHtml(item.kazanim)}</td>
+                    <td>${item.examCount}</td>
+                    <td style="white-space:nowrap">%${item.firstRate} → <b>%${item.latestRate}</b></td>
+                    <td style="font-weight:700;color:${item.overallRate >= 80 ? '#16a34a' : item.overallRate >= 50 ? '#d97706' : '#dc2626'}">%${item.overallRate}</td>
+                    <td>${statusBadge(item.status)}</td>
+                    <td class="tc-no-print" style="text-align:right">
+                      ${item.overallRate < 75 ? `<button type="button" class="sd-mini-act" data-assign-subj="${escapeHtml(item.subjectKey)}" data-assign-kaz="${escapeHtml(item.kazanim)}" onclick="assignKazanimFromBtn(this)">📋 Ödev Ata</button>` : '<span class="text-muted" style="font-size:11.5px">✓</span>'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    let currentQuestionMapCache = null;
+
+    async function openStudentExamQuestionMap(studentId, examId) {
+      if (!studentId || !examId) return;
+      const overlay = document.getElementById('list-modal-overlay');
+      const titleEl = document.getElementById('list-modal-title');
+      const bodyEl = document.getElementById('list-modal-body');
+      if (!overlay || !titleEl || !bodyEl) return;
+      const sName = (currentStudentDetailData && currentStudentDetailData.student)
+        ? `${currentStudentDetailData.student.firstName} ${currentStudentDetailData.student.lastName}` : 'Öğrenci';
+      titleEl.textContent = `🔍 Soru-Soru İnceleme · ${sName}`;
+      bodyEl.innerHTML = '<p class="text-muted" style="padding:24px;text-align:center">Soru haritası yükleniyor...</p>';
+      overlay.classList.add('active');
+      document.body.style.overflow = 'hidden';
+      try {
+        const res = await fetch(`/api/teacher/student/${studentId}/exam/${examId}/questions`);
+        const d = await res.json();
+        if (!res.ok || d.error) {
+          bodyEl.innerHTML = `<p class="text-muted" style="padding:20px">${escapeHtml(d.error || 'Soru verisi alınamadı.')}</p>`;
+          return;
+        }
+        currentQuestionMapCache = d;
+        titleEl.textContent = `🔍 ${d.examName} · Soru-Soru İnceleme`;
+        renderQuestionMapModalBody(d, 'all');
+      } catch (err) {
+        bodyEl.innerHTML = `<p class="text-muted" style="padding:20px">Bağlantı hatası: ${escapeHtml(err.message || '')}</p>`;
+      }
+    }
+
+    function renderQuestionMapModalBody(d, filterMode) {
+      const bodyEl = document.getElementById('list-modal-body');
+      if (!bodyEl || !d) return;
+      if (!d.hasAnswers) {
+        bodyEl.innerHTML = '<p class="text-muted" style="padding:24px;text-align:center">Bu deneme için soru bazlı optik cevap kaydı bulunmuyor (yalnızca toplam D/Y/B girilmiş).</p>';
+        return;
+      }
+      const mode = filterMode || 'all';
+      const easyLosses = [];
+      (d.subjects || []).forEach(sub => {
+        (sub.questions || []).forEach(q => {
+          if (q.easyLoss) easyLosses.push({ subjectKey: sub.subjectKey, ...q });
+        });
+      });
+
+      const subjHtml = (d.subjects || []).map(sub => {
+        const qs = (sub.questions || []).filter(q => {
+          if (mode === 'easy') return q.easyLoss;
+          if (mode === 'miss') return q.status !== 'D';
+          return true;
+        });
+        if (!qs.length) return '';
+        return `
+          <div class="sd-qmap-subj">
+            <h5>${escapeHtml(subjectName(sub.subjectKey))} (${qs.length} soru)</h5>
+            <div class="sd-qmap-cells">
+              ${qs.map(q => {
+                const tip = `${subjectName(sub.subjectKey)} Soru ${q.no}: ${q.status === 'D' ? 'Doğru' : q.status === 'Y' ? 'Yanlış' : 'Boş'}`
+                  + (q.kazanim ? ` · ${q.kazanim}` : '')
+                  + (q.classCorrectRate != null ? ` · Sınıf doğru: %${q.classCorrectRate}` : '');
+                return `
+                  <div class="sd-q-cell is-${q.status}${q.easyLoss ? ' is-easy-loss' : ''}" title="${escapeHtml(tip)}">
+                    ${q.easyLoss ? '<span class="q-bolt" title="Kolay Soru Kaybı: Sınıfın %70+ doğru yaptığı soru">⚡</span>' : ''}
+                    <span>${q.no}</span>
+                    <small>${q.status}${q.classCorrectRate != null ? ` · %${q.classCorrectRate}` : ''}</small>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>`;
+      }).filter(Boolean).join('');
+
+      const lossListHtml = easyLosses.length ? `
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0">
+          <h5 style="margin:0 0 8px;font-size:13.5px;color:#92400E">⚡ Kolay Soru Kayıpları (Sınıfın %70+ doğru yaptığı, öğrencinin kaçırdığı sorular)</h5>
+          <div class="sd-q-loss-list">
+            ${easyLosses.slice(0, 12).map(q => `
+              <div class="sd-q-loss-item">
+                <div>
+                  <strong>${escapeHtml(subjectName(q.subjectKey))} · Soru ${q.no}</strong>
+                  <span style="margin-left:6px;color:#B91C1C;font-weight:700">${q.status === 'Y' ? 'Yanlış' : 'Boş'}</span>
+                  <span class="text-muted" style="margin-left:6px">Sınıf doğru: <b>%${q.classCorrectRate}</b></span>
+                  ${q.kazanim ? `<div class="text-muted" style="font-size:11.5px;margin-top:2px">${escapeHtml(q.kazanim)}</div>` : ''}
+                </div>
+                ${q.kazanim ? `<button type="button" class="sd-mini-act" data-assign-subj="${escapeHtml(q.subjectKey)}" data-assign-kaz="${escapeHtml(q.kazanim)}" onclick="assignKazanimFromBtn(this)">📋 Ödev Ata</button>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>` : '';
+
+      bodyEl.innerHTML = `
+        <div class="sd-qmap-summary">
+          <div class="sd-qmap-pills">
+            <span class="sd-status-pill is-done">✓ ${d.correctCount} Doğru</span>
+            <span class="sd-status-pill is-pending">✕ ${d.wrongCount} Yanlış</span>
+            <span class="sd-trend-tag is-stable">○ ${d.blankCount} Boş</span>
+            <span class="sd-status-pill is-partial">⚡ ${d.easyLossCount} Kolay Kayıp</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn ${mode === 'all' ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="renderQuestionMapModalBody(currentQuestionMapCache, 'all')">Tümü</button>
+            <button type="button" class="btn ${mode === 'miss' ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="renderQuestionMapModalBody(currentQuestionMapCache, 'miss')">Yanlış &amp; Boş</button>
+            <button type="button" class="btn ${mode === 'easy' ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="renderQuestionMapModalBody(currentQuestionMapCache, 'easy')">⚡ Kolay Kayıplar (${d.easyLossCount})</button>
+          </div>
+        </div>
+        ${subjHtml || '<p class="text-muted" style="padding:16px;text-align:center">Bu filtrede gösterilecek soru yok 🎉</p>'}
+        ${lossListHtml}
+      `;
+    }
+
+    const LGS_SIM_WEIGHTS = { turkce: 4, matematik: 4, fen: 4, inkilap: 1, sosyal: 1, din: 1, ingilizce: 1 };
+
+    function renderGoalSimulatorHtml(data) {
+      const gen = data && data.generalResults;
+      const last = gen && gen[0];
+      if (!last || !last.subjects || !Object.keys(last.subjects).length) return '';
+      const keys = Object.keys(last.subjects).sort((a, b) => {
+        const ia = EH_SUBJECT_ORDER.indexOf(a), ib = EH_SUBJECT_ORDER.indexOf(b);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+      const rows = keys.map(k => {
+        const sub = last.subjects[k] || {};
+        const curNet = Math.round((sub.net || 0) * 100) / 100;
+        const maxQ = (sub.correct || 0) + (sub.wrong || 0) + (sub.blank || 0) || (['turkce', 'matematik', 'fen'].includes(k) ? 20 : 10);
+        const maxAdd = Math.max(0, Math.floor((maxQ - curNet) * 2) / 2);
+        return { key: k, curNet, maxQ, maxAdd };
+      });
+      return `
+        <div class="card mt-2 tc-no-print">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h4 class="card-title">🎚️ Hedef &amp; "Ne Olursa?" Net Simülatörü</h4>
+            <span class="text-muted" style="font-size:12px">Baz deneme: ${escapeHtml(last.examName)} (${last.totalNet} net)</span>
+          </div>
+          <p class="text-muted" style="font-size:12.5px;margin:4px 0 0">Veli görüşmesinde veya koçluk seansında ders bazlı net artışının toplam nete ve sınıf sırasına etkisini canlı görün.</p>
+          <div class="sd-sim-presets">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="applyGoalSimPreset('plus3')">+3 Net Hedefi</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="applyGoalSimPreset('plus5')">+5 Net Hedefi</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="applyGoalSimPreset('beatClass')">Sınıf Ortalamasını Geç</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="applyGoalSimPreset('reset')">Sıfırla</button>
+          </div>
+          <div class="sd-sim-grid" id="sd-sim-sliders">
+            ${rows.map(r => `
+              <div class="sd-sim-row">
+                <div class="sd-sim-row-head">
+                  <span>${escapeHtml(subjectName(r.key))}</span>
+                  <span id="sd-sim-val-${escapeHtml(r.key)}" style="color:#0F766E">${r.curNet} net (+0)</span>
+                </div>
+                <input type="range" min="0" max="${r.maxAdd}" step="0.5" value="0" data-sim-subj="${escapeHtml(r.key)}" data-sim-base="${r.curNet}" data-sim-max="${r.maxAdd}" oninput="updateGoalSimulator()">
+              </div>
+            `).join('')}
+          </div>
+          <div class="sd-sim-result" id="sd-sim-result"></div>
+        </div>`;
+    }
+
+    function updateGoalSimulator() {
+      const host = document.getElementById('sd-sim-sliders');
+      const out = document.getElementById('sd-sim-result');
+      const d = currentStudentDetailData;
+      if (!host || !out || !d) return;
+      const last = (d.generalResults || [])[0];
+      if (!last) return;
+
+      let baseTotal = Number(last.totalNet || 0);
+      let addTotal = 0;
+      let weightedGain = 0;
+      host.querySelectorAll('input[data-sim-subj]').forEach(inp => {
+        const k = inp.dataset.simSubj;
+        const base = parseFloat(inp.dataset.simBase || '0');
+        const add = parseFloat(inp.value || '0');
+        addTotal += add;
+        weightedGain += add * (LGS_SIM_WEIGHTS[k] || 2);
+        const lbl = document.getElementById(`sd-sim-val-${k}`);
+        if (lbl) lbl.textContent = `${Math.round((base + add) * 100) / 100} net (${add > 0 ? '+' + add : '+0'})`;
+      });
+      const simTotal = Math.round((baseTotal + addTotal) * 100) / 100;
+      const addRound = Math.round(addTotal * 100) / 100;
+
+      // Sınıf sırası simülasyonu
+      const clsNets = Array.isArray(d.classLatestNets) ? d.classLatestNets : [];
+      const curRank = d.classRank ? d.classRank.rank : null;
+      let simRankHtml = '-';
+      if (clsNets.length) {
+        // Kendi eski netini çıkarıp simüle edilmiş netle sırala
+        const others = [...clsNets];
+        const selfIdx = others.findIndex(n => Math.abs(n - baseTotal) < 0.011);
+        if (selfIdx >= 0) others.splice(selfIdx, 1);
+        const simRank = others.filter(n => n > simTotal).length + 1;
+        const jump = curRank != null ? (curRank - simRank) : 0;
+        simRankHtml = `${simRank}. / ${clsNets.length}` + (jump > 0 ? ` <small style="color:#6EE7B7">(▲ ${jump} sıra)</small>` : '');
+      }
+      // Tahmini LGS puan etkisi (~1.35 * ağırlıklı net artışı, standart 270 ağırlık -> ~365 puan aralığı)
+      const estLgsGain = Math.round(weightedGain * 1.35 * 10) / 10;
+
+      out.innerHTML = `
+        <div class="sd-sim-kpi"><div class="l">Simüle Toplam Net</div><div class="v">${simTotal} <small style="font-size:13px;color:#6EE7B7">${addRound > 0 ? '(+' + addRound + ')' : ''}</small></div></div>
+        <div class="sd-sim-kpi"><div class="l">Tahmini Sınıf Sırası</div><div class="v">${simRankHtml}</div></div>
+        <div class="sd-sim-kpi"><div class="l">Tahmini LGS Puan Etkisi</div><div class="v">${estLgsGain > 0 ? '+' + estLgsGain + ' puan' : '0 puan'}</div></div>
+      `;
+    }
+
+    function applyGoalSimPreset(mode) {
+      const host = document.getElementById('sd-sim-sliders');
+      const d = currentStudentDetailData;
+      if (!host || !d) return;
+      const inputs = [...host.querySelectorAll('input[data-sim-subj]')];
+      inputs.forEach(i => { i.value = 0; });
+      if (mode === 'plus3' || mode === 'plus5') {
+        let rem = mode === 'plus3' ? 3 : 5;
+        // Ana derslerden başlayarak dağıt
+        const ordered = [...inputs].sort((a, b) => (LGS_SIM_WEIGHTS[b.dataset.simSubj] || 1) - (LGS_SIM_WEIGHTS[a.dataset.simSubj] || 1));
+        while (rem > 0.01) {
+          let moved = false;
+          for (const inp of ordered) {
+            if (rem <= 0.01) break;
+            const cur = parseFloat(inp.value), mx = parseFloat(inp.dataset.simMax || '0');
+            if (cur + 0.5 <= mx) { inp.value = cur + 0.5; rem -= 0.5; moved = true; }
+          }
+          if (!moved) break;
+        }
+      } else if (mode === 'beatClass') {
+        const avgs = d.classSubjectAverages || {};
+        inputs.forEach(inp => {
+          const k = inp.dataset.simSubj;
+          const base = parseFloat(inp.dataset.simBase || '0');
+          const mx = parseFloat(inp.dataset.simMax || '0');
+          const target = avgs[k];
+          if (target != null && target > base) {
+            const need = Math.min(mx, Math.ceil((target - base) * 2) / 2);
+            inp.value = need;
+          }
+        });
+      }
+      updateGoalSimulator();
+    }
+
+    function renderParentMeetingGuideHtml(data) {
+      const gen = data.generalResults || [];
+      const last = gen[0], prev = gen[1];
+      const praise = [], focus = [], home = [];
+
+      if (data.strongestSubject) praise.push(`<strong>${escapeHtml(subjectName(data.strongestSubject))}</strong> dersinde istikrarlı ve güçlü performans sergiliyor.`);
+      if (last && prev && last.totalNet > prev.totalNet) {
+        praise.push(`Son denemede netini <strong>+${Math.round((last.totalNet - prev.totalNet) * 100) / 100}</strong> artırarak ivme yakaladı.`);
+      }
+      const resolved = (data.cumulativeTopics && data.cumulativeTopics.resolved) || [];
+      if (resolved.length) praise.push(`<strong>${escapeHtml(resolved[0].kazanim)}</strong> kazanımında açığını kapattı (%${resolved[0].firstRate} → %${resolved[0].latestRate}).`);
+      if (data.assignmentSummary && data.assignmentSummary.completionRate >= 80) {
+        praise.push(`Ödev tamamlama oranı <strong>%${data.assignmentSummary.completionRate}</strong> ile disiplinli ilerliyor.`);
+      }
+      if (!praise.length) praise.push('Denemelere düzenli katılım gösteriyor; temel çalışma rutini desteklenmeli.');
+
+      const chronic = (data.cumulativeTopics && data.cumulativeTopics.chronic) || [];
+      if (chronic.length) {
+        chronic.slice(0, 2).forEach(c => focus.push(`<strong>${escapeHtml(subjectName(c.subjectKey))} — ${escapeHtml(c.kazanim)}</strong> (kronik açık: %${c.overallRate}).`));
+      } else if (data.weakestSubject) {
+        focus.push(`<strong>${escapeHtml(subjectName(data.weakestSubject))}</strong> dersinde temel konu pekiştirmesi öncelikli.`);
+      }
+      if (data.examStrategy && data.examStrategy.latest && data.examStrategy.latest.lostNetByWrong >= 2) {
+        focus.push(`Yanlışlar son denemede <strong>-${data.examStrategy.latest.lostNetByWrong} net</strong> götürdü (${escapeHtml(data.examStrategy.latest.profileLabel)}).`);
+      }
+      if (data.assignmentSummary && data.assignmentSummary.pending >= 1) {
+        focus.push(`Tamamlanmamış <strong>${data.assignmentSummary.pending} aktif ödev</strong> bulunuyor.`);
+      }
+      if (!focus.length) focus.push('Mevcut başarı seviyesini korumak için zorluk düzeyi yüksek yeni nesil sorulara geçilebilir.');
+
+      if (data.examStrategy && data.examStrategy.latest && data.examStrategy.latest.profile === 'risky') {
+        home.push('Evde test çözerken emin olmadığı soruları boş bırakıp sonra dönme alışkanlığı kazandırılabilir.');
+      } else if (data.examStrategy && data.examStrategy.latest && data.examStrategy.latest.profile === 'cautious') {
+        home.push('Süre tutarak (20 dk bloklar halinde) soru çözme pratiği hızını artıracaktır.');
+      } else {
+        home.push('Haftada en az 2 gün deneme yanlışlarını yeniden çözme (hata defteri) rutini önerilir.');
+      }
+      if (data.weakestSubject) {
+        home.push(`Haftalık planda <strong>${escapeHtml(subjectName(data.weakestSubject))}</strong> için günde 15–20 soruluk sabit bir çalışma bloğu ayrılabilir.`);
+      }
+
+      return `
+        <div class="card mt-2">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h4 class="card-title">🤝 Veli Görüşme Rehberi (30 Saniyelik Özet)</h4>
+            <span class="text-muted" style="font-size:12px">A4 yazdırma modunda otomatik yer alır</span>
+          </div>
+          <div class="sd-guide-grid">
+            <div class="sd-guide-col" style="border-top:3px solid #16A34A">
+              <h5 style="color:#166534">🌟 Övgü &amp; Güçlü Yönler</h5>
+              <ul>${praise.map(x => `<li>${x}</li>`).join('')}</ul>
+            </div>
+            <div class="sd-guide-col" style="border-top:3px solid #DC2626">
+              <h5 style="color:#991B1B">🎯 Öncelikli Odak Alanları</h5>
+              <ul>${focus.map(x => `<li>${x}</li>`).join('')}</ul>
+            </div>
+            <div class="sd-guide-col" style="border-top:3px solid #0284C7">
+              <h5 style="color:#075985">🏠 Evde Destek Adımları</h5>
+              <ul>${home.map(x => `<li>${x}</li>`).join('')}</ul>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function setStudentTrendSubject(subjectKey) {
+      studentTrendSubject = subjectKey || 'ALL';
+      const sel = document.getElementById('sd-trend-subject-select');
+      if (sel && sel.value !== studentTrendSubject) sel.value = studentTrendSubject;
+      renderStudentTrendChart(studentTrendSubject);
+    }
+
+    function renderStudentTrendChart(subjectKey) {
+      const data = currentStudentDetailData;
+      const trendCanvas = document.getElementById('student-trend-chart');
+      if (!trendCanvas || !data) return;
+      if (studentTrendChart) { studentTrendChart.destroy(); studentTrendChart = null; }
+
+      const genChrono = [...(data.generalResults || [])].reverse();
+      if (!genChrono.length) {
+        trendCanvas.closest('.chart-box').innerHTML = '<p class="text-muted" style="padding:20px;text-align:center">Grafik için en az 1 deneme sonucu gerekir.</p>';
+        return;
+      }
+
+      const key = subjectKey || 'ALL';
+      const benchmarks = data.examBenchmarks || {};
+      const labels = genChrono.map(r => r.examName);
+      const s = data.student || {};
+
+      const studentSeries = genChrono.map(r => {
+        if (key === 'ALL') return r.totalNet;
+        const sub = (r.subjects || {})[key];
+        return sub ? (sub.net ?? 0) : null;
+      });
+      const classSeries = genChrono.map(r => {
+        const bm = benchmarks[String(r.examId)];
+        if (!bm) return null;
+        return key === 'ALL' ? bm.classAvgNet : (bm.classSubjectAvgs ? bm.classSubjectAvgs[key] ?? null : null);
+      });
+      const schoolSeries = genChrono.map(r => {
+        const bm = benchmarks[String(r.examId)];
+        if (!bm) return null;
+        return key === 'ALL' ? bm.schoolAvgNet : (bm.schoolSubjectAvgs ? bm.schoolSubjectAvgs[key] ?? null : null);
+      });
+
+      const labelSuffix = key === 'ALL' ? 'Toplam Net' : `${subjectName(key)} Net`;
+      const datasets = [{
+        label: `${s.firstName || ''} ${s.lastName || ''} (${labelSuffix})`.trim(),
+        data: studentSeries,
+        borderColor: '#0D9488',
+        backgroundColor: 'rgba(20,184,166, 0.14)',
+        borderWidth: 3,
+        fill: true,
+        tension: 0.35,
+        spanGaps: true,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        pointBackgroundColor: '#0D9488',
+      }];
+
+      if (classSeries.some(v => v != null)) {
+        datasets.push({
+          label: 'Sınıf Ortalaması',
+          data: classSeries,
+          borderColor: '#38bdf8',
+          borderWidth: 2,
+          borderDash: [5, 5],
+          tension: 0.35,
+          spanGaps: true,
+          pointRadius: 3,
+          pointBackgroundColor: '#38bdf8',
+        });
+      }
+      if (schoolSeries.some(v => v != null)) {
+        datasets.push({
+          label: 'Okul (Kademe) Ortalaması',
+          data: schoolSeries,
+          borderColor: '#a855f7',
+          borderWidth: 2,
+          borderDash: [2, 4],
+          tension: 0.35,
+          spanGaps: true,
+          pointRadius: 3,
+          pointBackgroundColor: '#a855f7',
+        });
+      }
+
+      studentTrendChart = new Chart(trendCanvas, {
+        type: 'line',
+        data: { labels, datasets },
+        options: chartDefaults(),
+      });
+    }
+
+    function renderStudentRankChart(data) {
+      const canvas = document.getElementById('student-rank-chart');
+      if (!canvas || !data) return;
+      if (studentRankChart) { studentRankChart.destroy(); studentRankChart = null; }
+      const genChrono = [...(data.generalResults || [])].reverse();
+      const ranks = data.examRanks || {};
+      const classSeries = genChrono.map(r => (ranks[String(r.examId)] && ranks[String(r.examId)].class) ? ranks[String(r.examId)].class.rank : null);
+      const schoolSeries = genChrono.map(r => (ranks[String(r.examId)] && ranks[String(r.examId)].school) ? ranks[String(r.examId)].school.rank : null);
+      if (!classSeries.some(v => v != null) && !schoolSeries.some(v => v != null)) return;
+
+      const datasets = [];
+      if (classSeries.some(v => v != null)) {
+        datasets.push({
+          label: 'Sınıf Sırası',
+          data: classSeries,
+          borderColor: '#0F766E',
+          backgroundColor: 'rgba(15,118,110,0.12)',
+          borderWidth: 2.5,
+          tension: 0.3,
+          spanGaps: true,
+          pointRadius: 4,
+          pointBackgroundColor: '#0F766E',
+        });
+      }
+      if (schoolSeries.some(v => v != null)) {
+        datasets.push({
+          label: 'Okul (Kademe) Sırası',
+          data: schoolSeries,
+          borderColor: '#f59e0b',
+          borderWidth: 2,
+          borderDash: [5, 4],
+          tension: 0.3,
+          spanGaps: true,
+          pointRadius: 4,
+          pointBackgroundColor: '#f59e0b',
+        });
+      }
+
+      const defs = chartDefaults();
+      studentRankChart = new Chart(canvas, {
+        type: 'line',
+        data: { labels: genChrono.map(r => r.examName), datasets },
+        options: {
+          ...defs,
+          scales: {
+            ...defs.scales,
+            y: {
+              ...defs.scales.y,
+              reverse: true,
+              min: 1,
+              ticks: { color: '#64748B', stepSize: 1, callback: v => `${v}.` },
+            },
+          },
+        },
+      });
     }
 
     // Öğrenci detayı ayrı bir sayfa (#page-student-detail) - önceden modaldı,
@@ -3419,6 +4184,8 @@
       currentStudentDetailData = data;
       const s = data.student;
       if (typeof setSubjectGradeContext === 'function') setSubjectGradeContext(s.className || s.class_name || null); // 5-7: Sosyal Bilgiler
+      updateStudentPrevNextButtons(s.id, s.className);
+      studentTrendSubject = 'ALL';
       const results = data.results || [];
       // Genel Deneme (Kazanım Denemesi/OMR HARİÇ) - özet kartları ve "Tüm
       // Deneme Geçmişi" tablosu karışmasın diye sunucunun ayrı döndürdüğü
@@ -3436,16 +4203,41 @@
       studentMasterySubject = 'ALL';
 
       let changeHtml = '<span class="net-neutral">➖</span>';
+      let heroDeltaHtml = '';
       if (last && prev) {
         const diff = Math.round((last.totalNet - prev.totalNet) * 100) / 100;
         changeHtml = diff === 0 ? 'Değişim yok'
           : diff > 0 ? `<span class="net-up">▲ +${diff} net</span>` : `<span class="net-down">▼ ${diff} net</span>`;
+        heroDeltaHtml = diff === 0 ? '<div class="sd-hero-sub">Sabit</div>'
+          : diff > 0 ? `<div class="sd-hero-sub" style="color:#6EE7B7">▲ +${diff} net</div>`
+          : `<div class="sd-hero-sub" style="color:#FCA5A5">▼ ${diff} net</div>`;
       }
 
       const initials = getInitials(s.firstName, s.lastName);
       const avatarGradient = getAvatarGradient(s.id);
 
       let rankText = data.classRank ? `🏆 Sınıf ${data.classRank.rank}.sı (${data.classRank.classSize} Öğrenci Arasında)` : 'Kayıtlı Öğrenci';
+      const parentSt = data.parentStatus || { linked: false, count: 0 };
+      const parentPillHtml = parentSt.linked
+        ? `<span class="sd-parent-pill is-linked" title="${escapeHtml((parentSt.names || []).join(', '))}">👨‍👩‍👦 Veli Bağlı</span>`
+        : `<span class="sd-parent-pill is-missing">⚠️ Veli Kaydı Yok</span>`;
+      const assignSum = data.assignmentSummary || { total: 0, submitted: 0, completionRate: null };
+      const assignTileVal = assignSum.total > 0
+        ? `%${assignSum.completionRate} <small style="font-size:12px;color:var(--tc-muted)">(${assignSum.submitted}/${assignSum.total})</small>`
+        : '<span class="text-muted" style="font-size:13px">Ödev yok</span>';
+      const stability = data.examStrategy && data.examStrategy.stability;
+      const stabilityPillHtml = stability
+        ? `<span class="sd-stab-pill is-${stability.level}" title="Son ${stability.examCount} denemenin net standart sapması: ±${stability.stdDev}">📊 ${escapeHtml(stability.label)} (±${stability.stdDev} net)</span>`
+        : '';
+      const trendSubjectKeys = [...new Set(generalResults.flatMap(r => Object.keys(r.subjects || {})))]
+        .sort((a, b) => {
+          const ia = EH_SUBJECT_ORDER.indexOf(a), ib = EH_SUBJECT_ORDER.indexOf(b);
+          return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+        });
+      const hasAnyRanks = generalResults.some(r => {
+        const rk = (data.examRanks || {})[String(r.examId)];
+        return rk && (rk.class || rk.school);
+      });
       const todayStr = new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
       const mySubjKey = data.mySubject || null;
 
@@ -3473,6 +4265,7 @@
                 <span>${escapeHtml(s.className || (overviewData && overviewData.className) || '')}</span>
                 <span>•</span>
                 <span style="color:#FDE68A;font-weight:700">${rankText}</span>
+                ${parentPillHtml}
               </div>
             </div>
           </div>
@@ -3481,6 +4274,7 @@
             <div class="hero-metric-tile">
               <div class="label">Son Deneme Neti</div>
               <div class="value">${last ? last.totalNet : '-'}</div>
+              ${heroDeltaHtml}
             </div>
             <div class="hero-metric-tile">
               <div class="label">Ortalama Net</div>
@@ -3504,22 +4298,28 @@
 
         <!-- Sekme Çubuğu -->
         <div class="detail-tabs-bar">
-          <button type="button" class="detail-tab-btn active" data-tab-switch="overview">📊 1. Genel Bakış & Pusula</button>
-          <button type="button" class="detail-tab-btn" data-tab-switch="growth">📈 2. Gelişim & Karşılaştırma</button>
-          <button type="button" class="detail-tab-btn" data-tab-switch="exams">📝 3. Tüm Deneme Geçmişi (${generalResults.length})</button>
-          <button type="button" class="detail-tab-btn" data-tab-switch="mastery">🎯 Kazanım Denemeleri (${masteryResults.length})</button>
-          <button type="button" class="detail-tab-btn" data-tab-switch="topics">🎯 4. Konu & Kazanım Analizi</button>
-          <button type="button" class="detail-tab-btn" data-tab-switch="coaching">🧠 5. Hata Hafızası & Koç</button>
+          <button type="button" class="detail-tab-btn active" data-tab-switch="overview">📊 1. Özet &amp; Pusula</button>
+          <button type="button" class="detail-tab-btn" data-tab-switch="growth">📈 2. Gelişim &amp; Kıyas</button>
+          <button type="button" class="detail-tab-btn" data-tab-switch="exams">📝 3. Denemeler (${generalResults.length})</button>
+          <button type="button" class="detail-tab-btn" data-tab-switch="mastery">🎯 4. Kazanım Denemeleri (${masteryResults.length})</button>
+          <button type="button" class="detail-tab-btn" data-tab-switch="topics">🧭 5. Konu &amp; Kazanım</button>
+          <button type="button" class="detail-tab-btn" data-tab-switch="coaching">🧠 6. Strateji &amp; Koç</button>
         </div>
 
-        <!-- ============ SEKME 1: GENEL BAKIŞ & PUSULA ============ -->
+        <!-- ============ SEKME 1: ÖZET & PUSULA ============ -->
         <div class="detail-tab-pane active" id="tab-pane-overview">
+          ${renderBranchSpotlightHtml(data)}
+
           <div class="summary-tile-grid">
-            <div class="summary-tile"><div class="label">Son Deneme Neti</div><div class="value">${last ? last.totalNet : '-'}</div></div>
             <div class="summary-tile"><div class="label">Son Değişim</div><div class="value">${changeHtml}</div></div>
+            <div class="summary-tile"><div class="label">Ödev Tamamlama</div><div class="value">${assignTileVal}</div></div>
             <div class="summary-tile"><div class="label">En Güçlü Ders</div><div class="value" style="color:#34d399">${data.strongestSubject ? subjectName(data.strongestSubject) : '-'}</div></div>
             <div class="summary-tile"><div class="label">Geliştirilmesi Gereken Ders</div><div class="value" style="color:#fb7185">${data.weakestSubject ? subjectName(data.weakestSubject) : '-'}</div></div>
           </div>
+
+          ${renderAssignmentDisciplineHtml(data)}
+
+          ${renderParentMeetingGuideHtml(data)}
 
           <div class="card mt-2">
             <div class="card-header"><h4 class="card-title">🎯 Genel Başarı Skoru (Pusula Puanı)</h4></div>
@@ -3539,33 +4339,54 @@
             ${renderCompass(data.compass)}
           </div>
 
-          <!-- Faz 6: Öğretmen Gözlem Notları & Veli Görüşme Kaydı -->
+          <!-- Faz 3: Bireysel Gelişim Planı (BGP) & Veli Görüşme Notları -->
           <div class="card mt-2">
-            <div class="card-header"><h4 class="card-title">📝 Öğretmen Gözlem &amp; Veli Görüşme Notları</h4></div>
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <h4 class="card-title">📝 Bireysel Gelişim Planı (BGP) &amp; Gözlem Notları</h4>
+              <span id="student-notes-summary" class="text-muted" style="font-size:12px">${renderStudentNotesSummaryText(data.teacherNotes || [])}</span>
+            </div>
             <div id="student-notes-list">${renderStudentNotesListHtml(data.teacherNotes || [], s.id)}</div>
-            <div class="tc-no-print mt-2" style="display:grid;grid-template-columns:160px minmax(0,1fr) auto;gap:8px;align-items:start">
+            <div class="tc-no-print mt-2" style="display:grid;grid-template-columns:150px minmax(0,1fr) 140px auto;gap:8px;align-items:start">
               <select id="sd-note-category" class="form-control">
                 <option value="Akademik">📚 Akademik</option>
                 <option value="Ödev & Takip">📋 Ödev &amp; Takip</option>
                 <option value="Motivasyon">💪 Motivasyon</option>
                 <option value="Veli Görüşmesi">🤝 Veli Görüşmesi</option>
+                <option value="Hedef & Aksiyon">🎯 Hedef &amp; Aksiyon</option>
               </select>
-              <input type="text" id="sd-note-input" class="form-control" maxlength="500" placeholder="Öğrenci hakkında gözlem veya veli görüşme notu ekleyin…">
-              <button type="button" class="btn btn-primary" onclick="saveStudentTeacherNote(${s.id})">Not Ekle</button>
+              <input type="text" id="sd-note-input" class="form-control" maxlength="500" placeholder="Gözlem, veli görüşme kararı veya takip edilecek hedef ekleyin…">
+              <input type="date" id="sd-note-due" class="form-control" title="Hedef tarih (isteğe bağlı)">
+              <button type="button" class="btn btn-primary" onclick="saveStudentTeacherNote(${s.id})">Ekle</button>
             </div>
           </div>
         </div>
 
-        <!-- ============ SEKME 2: GELİŞİM & KARŞILAŞTIRMA ============ -->
+        <!-- ============ SEKME 2: GELİŞİM & KIYAS ============ -->
         <div class="detail-tab-pane" id="tab-pane-growth">
           <div class="card">
-            <div class="card-header"><h4 class="card-title">📈 Toplam Net Gelişim Grafiği (Deneme Deneme)</h4></div>
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <h4 class="card-title">📈 Net Gelişim Grafiği (Sınıf &amp; Okul Kıyaslı)</h4>
+                ${stabilityPillHtml}
+              </div>
+              ${trendSubjectKeys.length ? `
+              <select id="sd-trend-subject-select" class="form-control tc-no-print" style="max-width:240px;font-size:13px" onchange="setStudentTrendSubject(this.value)">
+                <option value="ALL">Tüm Dersler (Toplam Net)</option>
+                ${trendSubjectKeys.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(subjectName(k))}${k === mySubjKey ? ' ★' : ''}</option>`).join('')}
+              </select>` : ''}
+            </div>
             <div class="chart-box" style="height:260px"><canvas id="student-trend-chart"></canvas></div>
           </div>
 
+          ${hasAnyRanks && generalResults.length >= 2 ? `
+          <div class="card mt-2">
+            <div class="card-header"><h4 class="card-title">🏆 Sıralama Gelişimi (Sınıf &amp; Okul Kademesi)</h4></div>
+            <div class="chart-box" style="height:220px"><canvas id="student-rank-chart"></canvas></div>
+          </div>` : ''}
+
           ${last ? `
           <div class="card mt-2">
-            <div class="card-header"><h4 class="card-title">📊 Son Deneme: Ders Bazlı Netler & Sınıf Karşılaştırması (${last.examName})</h4></div>
+            <div class="card-header"><h4 class="card-title">📊 Son Deneme: Ders Bazlı Netler &amp; Sınıf Karşılaştırması (${escapeHtml(last.examName)})</h4></div>
             <div class="chart-box" style="height:260px"><canvas id="student-subject-chart"></canvas></div>
           </div>` : ''}
 
@@ -3622,20 +4443,25 @@
           </div>
         </div>
 
-        <!-- ============ SEKME: KAZANIM DENEMELERİ (OPTİK OKUMA) ============ -->
+        <!-- ============ SEKME 4: KAZANIM DENEMELERİ (OPTİK OKUMA) ============ -->
         <div class="detail-tab-pane" id="tab-pane-mastery">
           ${renderStudentMasteryPaneHtml()}
         </div>
 
-        <!-- ============ SEKME 4: KONU & KAZANIM ANALİZİ ============ -->
+        <!-- ============ SEKME 5: KONU & KAZANIM ANALİZİ ============ -->
         <div class="detail-tab-pane" id="tab-pane-topics">
           <div id="sd-topics-host">${topicsCardHtml(data)}</div>
+          ${renderSkillsAndPracticeHtml(data)}
         </div>
 
-        <!-- ============ SEKME 5: HATA HAFIZASI & KOÇ ============ -->
+        <!-- ============ SEKME 6: STRATEJİ, HATA HAFIZASI & KOÇ ============ -->
         <div class="detail-tab-pane" id="tab-pane-coaching">
+          ${renderExamStrategyHtml(data)}
+
+          ${renderGoalSimulatorHtml(data)}
+
           ${data.errorMemory ? `
-          <div class="card">
+          <div class="card mt-2">
             <div class="card-header"><h4 class="card-title">🧠 Hata Hafızası ve Yanlış Analizi</h4></div>
             <p class="text-muted" style="font-size:13px">Son denemedeki yanlışlar, öğrencinin bu konulardaki geçmiş başarı oranlarına göre sınıflandırılmıştır.</p>
             <div class="summary-tile-grid" style="margin-top:12px">
@@ -3645,8 +4471,9 @@
             </div>
             <div class="ai-comment-box mt-2">
               <span class="ai-comment-label">🤖 Edu AI Öğretmen Tavsiyesi</span>
-              <span style="font-size:13.5px;color:var(--text-primary)">${data.errorMemory.aiComment || 'Henüz yeterli hata verisi oluşmadı.'}</span>
+              <span style="font-size:13.5px;color:var(--text-primary)">${escapeHtml(data.errorMemory.aiComment || 'Henüz yeterli hata verisi oluşmadı.')}</span>
             </div>
+            ${renderErrorMemoryDetailsHtml(data.errorMemory)}
           </div>` : ''}
 
           <div class="card mt-2">
@@ -3698,52 +4525,14 @@
         });
       }
 
-      // Chart 2: Net Trendi (Öğrenci Trendi vs Sınıf Ortalaması)
-      const trendCanvas = document.getElementById('student-trend-chart');
-      if (trendCanvas && data.netTrend && data.netTrend.length) {
-        const labels = data.netTrend.map(t => t.examName);
-        const studentData = data.netTrend.map(t => t.totalNet);
+      // Chart 2: Net Trendi (Ders seçilebilir + Sınıf & Okul Kademe Ortalaması)
+      renderStudentTrendChart('ALL');
 
-        // Sınıf ortalaması verisini de çizgi olarak ekle
-        const classTrendMap = {};
-        ((insightsData && insightsData.trend && insightsData.trend.exams) || []).forEach(e => { classTrendMap[e.examName] = e.avgNet; });
-        const classLineData = labels.map(name => classTrendMap[name] != null ? classTrendMap[name] : null);
+      // Chart 2b: Sıralama Trendi (Sınıf & Okul Kademesi)
+      renderStudentRankChart(data);
 
-        const datasets = [{
-          label: `${s.firstName} ${s.lastName} (Net)`,
-          data: studentData,
-          borderColor: '#0D9488',
-          backgroundColor: 'rgba(20,184,166, 0.15)',
-          borderWidth: 3,
-          fill: true,
-          tension: 0.35,
-          pointRadius: 5,
-          pointHoverRadius: 7,
-          pointBackgroundColor: '#0D9488',
-        }];
-
-        if (classLineData.some(v => v != null)) {
-          datasets.push({
-            label: 'Sınıf Ortalaması',
-            data: classLineData,
-            borderColor: '#38bdf8',
-            borderWidth: 2,
-            borderDash: [5, 5],
-            tension: 0.35,
-            spanGaps: true,
-            pointRadius: 3,
-            pointBackgroundColor: '#38bdf8',
-          });
-        }
-
-        studentTrendChart = new Chart(trendCanvas, {
-          type: 'line',
-          data: { labels, datasets },
-          options: chartDefaults(),
-        });
-      } else if (trendCanvas) {
-        trendCanvas.closest('.chart-box').innerHTML = '<p class="text-muted" style="padding:20px;text-align:center">Grafik için en az 1 deneme sonucu gerekir.</p>';
-      }
+      // Hedef Simülatörü ilk hesaplama
+      updateGoalSimulator();
 
       // Chart 3: Son Deneme - Ders Bazlı Net Karşılaştırması
       const subjectCanvas = document.getElementById('student-subject-chart');
@@ -3788,35 +4577,115 @@
       }
     }
 
+    function renderSkillsAndPracticeHtml(data) {
+      const sk = data && data.skillsSummary;
+      const pr = data && data.practiceSummary;
+      const hasSkills = sk && sk.totalSkills > 0;
+      const hasPractice = pr && pr.totalAttempts > 0;
+      if (!hasSkills && !hasPractice) {
+        return `
+          <div class="card mt-2">
+            <div class="card-header"><h4 class="card-title">🧩 Beceri Ustalık Haritası &amp; Pratik Havuzu</h4></div>
+            <p class="text-muted" style="font-size:13px">Öğrenci soru havuzundan pratik veya ödev sorusu çözdüğünde beceri bazlı ustalık haritası burada otomatik oluşur.</p>
+          </div>`;
+      }
+      return `
+        <div class="card mt-2">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h4 class="card-title">🧩 Beceri Ustalık Haritası &amp; Pratik Havuzu</h4>
+            <span class="text-muted" style="font-size:12px">
+              ${hasSkills ? `İzlenen Beceri: <b>${sk.totalSkills}</b> · Onaylı Ustalık: <b>${sk.confirmedCount}</b>` : ''}
+              ${hasSkills && hasPractice ? ' · ' : ''}
+              ${hasPractice ? `Pratik Soru: <b>${pr.totalAttempts}</b> (%${pr.accuracyRate} doğruluk)` : ''}
+            </span>
+          </div>
+          ${hasSkills ? `
+          <div class="sd-skill-grid">
+            ${sk.skills.slice(0, 12).map(s => {
+              const barColor = s.masteryConfirmed ? '#16A34A' : s.masteryPercentage >= 70 ? '#0D9488' : s.masteryPercentage >= 50 ? '#D97706' : '#DC2626';
+              return `
+                <div class="sd-skill-card">
+                  <div class="sd-skill-head">
+                    <span>${escapeHtml(s.name)}</span>
+                    <span style="color:${barColor}">%${s.masteryPercentage}</span>
+                  </div>
+                  <div class="sd-skill-bar"><div style="width:${Math.min(100, s.masteryPercentage)}%;background:${barColor}"></div></div>
+                  <div class="sd-skill-meta">
+                    <span>${s.attemptsCount} deneme · ${s.distinctPatternsCount} kalıp</span>
+                    <span>${s.masteryConfirmed ? '✅ Onaylı' : '⏳ Gelişiyor'}</span>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>` : ''}
+        </div>`;
+    }
+
+    function renderStudentNotesSummaryText(notes) {
+      if (!notes || !notes.length) return '';
+      const done = notes.filter(n => n.status === 'done').length;
+      const open = notes.length - done;
+      return `Açık: ${open} · Tamamlanan: ${done}`;
+    }
+
     function renderStudentNotesListHtml(notes, studentId) {
       if (!notes || !notes.length) {
-        return '<p class="text-muted" style="font-size:13px">Bu öğrenci için henüz kayıtlı bir öğretmen gözlem notu yok.</p>';
+        return '<p class="text-muted" style="font-size:13px">Bu öğrenci için henüz kayıtlı bir gözlem notu veya gelişim hedefi yok.</p>';
       }
-      return notes.map(n => `
-        <div class="tc-note-item">
-          <div>
-            <div><span class="tc-note-tag">${escapeHtml(n.category || 'Genel')}</span> <strong style="font-size:12.5px;color:var(--tc-navy)">${escapeHtml(n.teacherName || '')}</strong> <small style="color:var(--tc-muted)">${escapeHtml((n.createdAt || '').replace('T', ' ').slice(0, 16))}</small></div>
-            <div style="font-size:13.5px;margin-top:4px;color:var(--tc-text)">${escapeHtml(n.note)}</div>
+      const todayIso = new Date().toISOString().slice(0, 10);
+      return notes.map(n => {
+        const isDone = n.status === 'done';
+        const isOverdue = !isDone && n.dueDate && n.dueDate < todayIso;
+        const dueHtml = n.dueDate
+          ? `<span class="sd-due-pill${isOverdue ? ' is-overdue' : ''}">${isOverdue ? '⏰ Gecikti: ' : '📅 Hedef: '}${escapeHtml(n.dueDate)}</span>`
+          : '';
+        return `
+        <div class="tc-note-item${isDone ? ' is-done' : ''}">
+          <div style="display:flex;gap:10px;align-items:flex-start;flex:1;min-width:0">
+            ${n.canToggle ? `<button type="button" class="sd-note-check tc-no-print${isDone ? ' is-done' : ''}" onclick="toggleStudentTeacherNote(${studentId}, ${n.id}, '${isDone ? 'open' : 'done'}')" title="${isDone ? 'Yeniden aç' : 'Tamamlandı olarak işaretle'}">${isDone ? '✓' : ''}</button>` : ''}
+            <div style="min-width:0;flex:1">
+              <div><span class="tc-note-tag">${escapeHtml(n.category || 'Genel')}</span> <strong style="font-size:12.5px;color:var(--tc-navy)">${escapeHtml(n.teacherName || '')}</strong> <small style="color:var(--tc-muted)">${escapeHtml((n.createdAt || '').replace('T', ' ').slice(0, 16))}</small>${dueHtml}</div>
+              <div class="sd-note-text" style="font-size:13.5px;margin-top:4px;color:var(--tc-text)">${escapeHtml(n.note)}</div>
+            </div>
           </div>
           ${n.canDelete ? `<button type="button" class="tc-no-print btn btn-secondary btn-sm" style="color:#B91C1C" onclick="deleteStudentTeacherNote(${studentId}, ${n.id})">Sil</button>` : ''}
-        </div>`).join('');
+        </div>`;
+      }).join('');
+    }
+
+    function _refreshStudentNotesUI(notes, studentId) {
+      if (currentStudentDetailData) currentStudentDetailData.teacherNotes = notes;
+      const box = document.getElementById('student-notes-list');
+      if (box) box.innerHTML = renderStudentNotesListHtml(notes, studentId);
+      const sum = document.getElementById('student-notes-summary');
+      if (sum) sum.textContent = renderStudentNotesSummaryText(notes);
     }
 
     async function saveStudentTeacherNote(studentId) {
       const cat = (document.getElementById('sd-note-category') || {}).value || 'Akademik';
       const inp = document.getElementById('sd-note-input');
+      const dueInp = document.getElementById('sd-note-due');
       const note = (inp && inp.value || '').trim();
+      const dueDate = (dueInp && dueInp.value || '').trim() || null;
       if (!note) return;
       const res = await fetch(`/api/teacher/student/${studentId}/notes`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ category: cat, note }),
+        body: JSON.stringify({ category: cat, note, dueDate }),
       });
       const d = await res.json();
       if (!res.ok) { alert(d.error || 'Not kaydedilemedi.'); return; }
       if (inp) inp.value = '';
-      if (currentStudentDetailData) currentStudentDetailData.teacherNotes = d.notes;
-      const box = document.getElementById('student-notes-list');
-      if (box) box.innerHTML = renderStudentNotesListHtml(d.notes, studentId);
+      if (dueInp) dueInp.value = '';
+      _refreshStudentNotesUI(d.notes, studentId);
+    }
+
+    async function toggleStudentTeacherNote(studentId, noteId, nextStatus) {
+      const res = await fetch(`/api/teacher/student/${studentId}/notes/${noteId}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Durum güncellenemedi.'); return; }
+      _refreshStudentNotesUI(d.notes, studentId);
     }
 
     async function deleteStudentTeacherNote(studentId, noteId) {
@@ -3824,9 +4693,7 @@
       const res = await fetch(`/api/teacher/student/${studentId}/notes/${noteId}`, { method: 'DELETE' });
       const d = await res.json();
       if (!res.ok) { alert(d.error || 'Not silinemedi.'); return; }
-      if (currentStudentDetailData) currentStudentDetailData.teacherNotes = d.notes;
-      const box = document.getElementById('student-notes-list');
-      if (box) box.innerHTML = renderStudentNotesListHtml(d.notes, studentId);
+      _refreshStudentNotesUI(d.notes, studentId);
     }
 
     function printParentMeetingReport() {
