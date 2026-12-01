@@ -55,25 +55,37 @@
 
       const head = exams.map(r => `
         <th class="eh-exam" title="${escapeHtml(r.examName)}">
-          <span class="eh-exam-name">${escapeHtml(r.examName)}</span>
-          <span class="eh-exam-date">${fmtD(r.examDate)}</span>
-          <button type="button" class="sd-mini-act tc-no-print" style="margin-top:4px" onclick="openStudentExamQuestionMap(currentStudentDetailData && currentStudentDetailData.student && currentStudentDetailData.student.id, ${r.examId})" title="Soru-soru cevap haritası ve kolay soru kayıpları">🔍 Sorular</button>
+          <div class="eh-exam-head">
+            <span class="eh-exam-name">${escapeHtml(r.examName)}</span>
+            <span class="eh-exam-date">${fmtD(r.examDate)}</span>
+            <button type="button" class="sd-mini-act tc-no-print" onclick="openStudentExamQuestionMap(currentStudentDetailData && currentStudentDetailData.student && currentStudentDetailData.student.id, ${r.examId})" title="Soru-soru cevap haritası ve kolay soru kayıpları">🔍 Sorular</button>
+          </div>
         </th>`).join('');
       const totalRow = exams.map((r, i) => {
         const older = exams[i + 1];
         const d = older ? Math.round((r.totalNet - older.totalNet) * 100) / 100 : null;
-        const dHtml = d == null ? '' : d > 0 ? `<span class="net-up">▲ ${d}</span>` : d < 0 ? `<span class="net-down">▼ ${Math.abs(d)}</span>` : '<span class="text-muted">＝</span>';
-        return `<td class="eh-total"><span class="badge-net">${r.totalNet}</span>${dHtml}</td>`;
+        const dHtml = d == null ? '' : d > 0 ? `<span class="eh-delta is-up">▲ +${d}</span>` : d < 0 ? `<span class="eh-delta is-down">▼ ${Math.abs(d)}</span>` : '<span class="eh-delta is-flat">＝ 0</span>';
+        return `<td class="eh-total"><div class="eh-cell-stack"><span class="eh-total-val">${r.totalNet} <small>net</small></span>${dHtml}</div></td>`;
       }).join('');
       const classRow = exams.map(r => `<td class="eh-rank">${rankCell((examRanks[String(r.examId)] || {}).class)}</td>`).join('');
       const schoolRow = exams.map(r => `<td class="eh-rank">${rankCell((examRanks[String(r.examId)] || {}).school)}</td>`).join('');
       const subjRows = keys.map(k => `
         <tr>
-          <th class="eh-sticky" scope="row">${escapeHtml(subjectName(k))}</th>
+          <th class="eh-sticky" scope="row">${typeof subjectPillHtml === 'function' ? subjectPillHtml(k) : escapeHtml(subjectName(k))}</th>
           ${exams.map(r => {
             const d = (r.subjects || {})[k];
             if (!d) return '<td class="eh-sub"><span class="text-muted">-</span></td>';
-            return `<td class="eh-sub"><b>${d.net || 0}</b><small>${d.correct || 0}D · ${d.wrong || 0}Y</small></td>`;
+            const cor = d.correct || 0, wrg = d.wrong || 0, blk = d.blank || 0;
+            return `<td class="eh-sub">
+              <div class="eh-cell-stack">
+                <span class="eh-net-val">${d.net || 0} <small>net</small></span>
+                <span class="eh-dyb">
+                  <span class="eh-d">${cor}D</span>
+                  <span class="eh-y">${wrg}Y</span>
+                  ${blk > 0 ? `<span class="eh-b">${blk}B</span>` : ''}
+                </span>
+              </div>
+            </td>`;
           }).join('')}
         </tr>`).join('');
 
