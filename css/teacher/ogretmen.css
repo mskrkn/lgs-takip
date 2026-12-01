@@ -929,5 +929,296 @@ body.ogretmen-kabuk .modal.qb-preview-modal { max-width: 880px; width: 96%; disp
 .sd-due-pill { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #E0F2FE; color: #075985; margin-left: 4px; }
 .sd-due-pill.is-overdue { background: #FEE2E2; color: #991B1B; }
 
+/* ============================================================
+   GÖRSEL YENİLEME (Paket 1 + 2 + 3): Hero, KPI, Skeleton,
+   Segmented Pill Sekmeler, Isı Haritası Barı, App Mobil Bar
+   ============================================================ */
+
+/* Paket 1: Kurumsal Karşılama Hero Banner */
+body.ogretmen-kabuk .tc-hero-bar {
+  background: linear-gradient(135deg, #0B1530 0%, #13254F 58%, #0F4C5C 100%);
+  color: #fff;
+  padding: 22px 24px;
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgba(11, 21, 48, .14);
+  margin-bottom: 18px;
+  position: relative;
+  overflow: hidden;
+}
+body.ogretmen-kabuk .tc-hero-bar::after {
+  content: "";
+  position: absolute;
+  right: -60px;
+  top: -60px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(247, 162, 27, .22) 0%, rgba(247, 162, 27, 0) 70%);
+  pointer-events: none;
+}
+body.ogretmen-kabuk .tc-hero-bar .tc-eyebrow { color: #94A3B8; font-size: 12.5px; letter-spacing: .02em; }
+body.ogretmen-kabuk .tc-hero-bar .tc-hero-title { color: #fff; font-size: 24px; margin: 3px 0 5px; }
+body.ogretmen-kabuk .tc-hero-bar .tc-hero-sub { color: #CBD5E1; font-size: 13.5px; max-width: 620px; }
+body.ogretmen-kabuk .tc-hero-actions { position: relative; z-index: 1; }
+body.ogretmen-kabuk .tc-hero-actions .btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; }
+body.ogretmen-kabuk .tc-btn-hero-ghost {
+  background: rgba(255, 255, 255, .12) !important;
+  border: 1px solid rgba(255, 255, 255, .24) !important;
+  color: #fff !important;
+  backdrop-filter: blur(6px);
+}
+body.ogretmen-kabuk .tc-btn-hero-ghost:hover {
+  background: rgba(255, 255, 255, .2) !important;
+  border-color: rgba(255, 255, 255, .4) !important;
+}
+
+/* Paket 1: Zenginleştirilmiş KPI Kartları & SVG İkon Rozetleri */
+body.ogretmen-kabuk .tc-kpi-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 6px 18px rgba(15, 23, 42, .03);
+}
+body.ogretmen-kabuk .tc-kpi-card::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 3px;
+  background: var(--tc-navy);
+  opacity: .85;
+}
+body.ogretmen-kabuk .tc-kpi-card.tc-kpi-blue::before { background: #2563EB; }
+body.ogretmen-kabuk .tc-kpi-card.tc-kpi-teal::before { background: #0F9F8F; }
+body.ogretmen-kabuk .tc-kpi-card.tc-kpi-amber::before { background: #F7A21B; }
+body.ogretmen-kabuk .tc-kpi-card:hover,
+body.ogretmen-kabuk .student-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .08);
+  border-color: #CBD5E1;
+}
+body.ogretmen-kabuk .tc-ic-navy { background: #EEF2FF; color: #1E293B; }
+body.ogretmen-kabuk .tc-ic-blue { background: #EFF6FF; color: #2563EB; }
+body.ogretmen-kabuk .tc-ic-teal { background: #CCFBF1; color: #0F766E; }
+body.ogretmen-kabuk .tc-ic-amber { background: #FEF3C7; color: #B45309; }
+body.ogretmen-kabuk .student-kpi-card { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+
+.tc-svg-ic {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 8px;
+  background: #F1F5F9; color: var(--tc-navy); flex-shrink: 0;
+}
+
+/* Paket 1: Shimmer Skeleton Loader */
+@keyframes tcShimmer {
+  0% { background-position: -240px 0; }
+  100% { background-position: 240px 0; }
+}
+.tc-skel-stack { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; }
+.tc-skel {
+  height: 14px; border-radius: 8px;
+  background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+  background-size: 480px 100%;
+  animation: tcShimmer 1.3s ease-in-out infinite;
+}
+.tc-skel-lg { height: 22px; width: 62%; }
+.tc-skel-md { height: 14px; width: 88%; }
+.tc-skel-sm { height: 12px; width: 46%; }
+
+/* Paket 1: Segmented Pill Sekme Çubuğu & Mikro-Animasyonlar */
+body.ogretmen-kabuk .detail-tabs-bar {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  background: #fff; padding: 6px; border-radius: 14px;
+  border: 1px solid var(--tc-line);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
+  margin: 12px 0 14px;
+}
+body.ogretmen-kabuk .detail-tabs-bar::-webkit-scrollbar { display: none; }
+body.ogretmen-kabuk .detail-tab-btn {
+  white-space: nowrap; flex-shrink: 0; border-radius: 10px !important;
+  padding: 9px 14px !important; font-size: 13px !important; font-weight: 700 !important;
+  border: 0 !important; background: transparent !important; color: var(--tc-muted-strong) !important;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+body.ogretmen-kabuk .detail-tab-btn:hover { background: #F1F5F9 !important; color: var(--tc-navy) !important; }
+body.ogretmen-kabuk .detail-tab-btn.active {
+  background: var(--tc-navy) !important; color: #fff !important;
+  box-shadow: 0 4px 12px rgba(11, 21, 48, .18) !important;
+}
+
+@keyframes tcFadeInUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+body.ogretmen-kabuk .page-section.active,
+body.ogretmen-kabuk .detail-tab-pane.active {
+  animation: tcFadeInUp .18s ease-out;
+}
+body.ogretmen-kabuk .btn:active:not(:disabled) { transform: scale(.98); }
+
+/* Paket 2: Isı Haritası Yatay İlerleme Çubuğu & Modern Empty State & Tablo Cilası */
+.hm-bar-wrap { display: flex; align-items: center; gap: 8px; min-width: 115px; }
+.hm-bar { flex: 1; height: 7px; background: #E2E8F0; border-radius: 999px; overflow: hidden; min-width: 58px; }
+.hm-bar-fill { height: 100%; border-radius: 999px; transition: width .3s ease; }
+.hm-bar-fill.hm-red { background: #EF4444; }
+.hm-bar-fill.hm-yellow { background: #F59E0B; }
+.hm-bar-fill.hm-green { background: #10B981; }
+
+.tc-empty-state {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 28px 18px; gap: 8px;
+}
+.tc-empty-ic {
+  width: 48px; height: 48px; border-radius: 14px;
+  background: #F1F5F9; color: var(--tc-navy);
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-bottom: 2px;
+}
+.tc-empty-state h4 { margin: 0; font-size: 15px; font-weight: 800; color: var(--tc-navy); }
+.tc-empty-state p { margin: 0; font-size: 13px; color: var(--tc-muted); max-width: 400px; line-height: 1.5; }
+
+body.ogretmen-kabuk table.ranked-table th { position: sticky; top: 0; z-index: 2; }
+body.ogretmen-kabuk table.ranked-table tbody tr:hover { background: #F0F9FF; }
+
+/* Paket 3: App Kalitesinde Mobil Alt Menü & Genişleyen Mobil Arama */
+.tc-mobile-search-btn { display: none; }
+@media (max-width: 560px) {
+  .tc-mobile-search-btn { display: inline-flex; }
+  .tc-quick-search-wrap { display: none; }
+  .tc-quick-search-wrap.is-open {
+    display: block;
+    position: fixed;
+    left: 12px; right: 12px; top: 10px;
+    width: auto !important;
+    z-index: 260;
+    box-shadow: 0 12px 32px rgba(11, 21, 48, .22);
+    border-radius: 12px;
+  }
+}
+
+body.ogretmen-kabuk .mobile-bottom-nav {
+  background: rgba(255, 255, 255, .92) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid rgba(15, 23, 42, .08) !important;
+  box-shadow: 0 -6px 24px rgba(15, 23, 42, .06);
+}
+body.ogretmen-kabuk .mobile-nav-item {
+  position: relative;
+  color: #64748B !important;
+  transition: color .15s;
+}
+body.ogretmen-kabuk .mobile-nav-item .mobile-nav-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 28px; border-radius: 999px;
+  transition: background .15s, color .15s;
+}
+body.ogretmen-kabuk .mobile-nav-item.active {
+  color: var(--tc-navy) !important;
+  font-weight: 800;
+}
+body.ogretmen-kabuk .mobile-nav-item.active .mobile-nav-icon {
+  background: rgba(247, 162, 27, .2);
+  color: var(--tc-navy);
+}
+body.ogretmen-kabuk .mobile-nav-item.active::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 50%; transform: translateX(-50%);
+  width: 28px; height: 3px; border-radius: 0 0 4px 4px;
+  background: var(--tc-orange);
+}
+
+/* ============================================================
+   SICAK AKADEMİK RENK PALETİ & ÖZEL GÖRSEL SİSTEMİ
+   Fildişi Zemin (#F7F6F2) · Gece Laciverti (#0F1B33)
+   Zümrüt Teal (#0D9488) · Sıcak Altın (#F59E0B)
+   ============================================================ */
+html.ogretmen-kabuk-html,
+body.ogretmen-kabuk {
+  --tc-navy: #0F1B33;
+  --tc-navy-hover: #1A2B4C;
+  --tc-orange: #F59E0B;
+  --tc-orange-text: #B45309;
+  --tc-teal: #0D9488;
+  --tc-teal-text: #0F766E;
+  --tc-bg: #F6F5F0;
+  --tc-surface: #FFFFFF;
+  --tc-surface-2: #FAF9F5;
+  --tc-line: #E6E2D8;
+  --bg-primary: #F6F5F0;
+  --bg-glass: #FAF9F5;
+  --bg-glass-border: #E6E2D8;
+}
+
+body.ogretmen-kabuk .header {
+  background: rgba(246, 245, 240, .92) !important;
+  border-bottom-color: #E6E2D8 !important;
+}
+body.ogretmen-kabuk .sidebar {
+  background: linear-gradient(180deg, #0F1B33 0%, #0B1528 100%) !important;
+}
+body.ogretmen-kabuk .card {
+  border-color: #E8E4DA !important;
+  box-shadow: 0 1px 2px rgba(15, 27, 51, .04), 0 6px 20px rgba(15, 27, 51, .035) !important;
+}
+body.ogretmen-kabuk .tc-kpi-card {
+  border-color: #E8E4DA;
+}
+
+/* Hero Banner + Özel İllüstrasyon Yerleşimi */
+body.ogretmen-kabuk .tc-hero-bar {
+  background: linear-gradient(130deg, #0F1B33 0%, #152C52 52%, #0F5E59 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.tc-hero-main { flex: 1; min-width: 240px; position: relative; z-index: 2; }
+.tc-hero-right { display: flex; align-items: center; gap: 18px; position: relative; z-index: 2; flex-wrap: wrap; }
+.tc-hero-art-wrap {
+  width: 168px; height: 108px; border-radius: 14px; overflow: hidden; flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, .16);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .25);
+  background: rgba(15, 27, 51, .45);
+}
+.tc-hero-art-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 780px) { .tc-hero-art-wrap { display: none; } }
+
+/* Sabit Ders İmza Rozetleri */
+.subj-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px 3px 7px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; line-height: 1.3;
+  border: 1px solid transparent; white-space: nowrap;
+}
+.subj-pill svg { flex-shrink: 0; }
+.subj-pill.subj-matematik { background: #EEF2FF; color: #3730A3; border-color: #C7D2FE; }
+.subj-pill.subj-turkce { background: #FFF1F2; color: #BE123C; border-color: #FECDD3; }
+.subj-pill.subj-fen { background: #ECFDF5; color: #047857; border-color: #A7F3D0; }
+.subj-pill.subj-inkilap,
+.subj-pill.subj-sosyal { background: #FFFBEB; color: #B45309; border-color: #FDE68A; }
+.subj-pill.subj-din { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
+.subj-pill.subj-ingilizce { background: #F0F9FF; color: #0369A1; border-color: #BAE6FD; }
+.subj-pill.subj-default { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+
+/* Özel Tasarım Madalya / Başarı Rozetleri */
+.medal-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px 6px 8px; border-radius: 12px;
+  font-size: 12.5px; font-weight: 700;
+  border: 1px solid #E6E2D8; background: #FAF9F5; color: #0F1B33;
+  box-shadow: 0 2px 6px rgba(15, 27, 51, .05);
+}
+.medal-badge.medal-gold { background: linear-gradient(135deg, #FFFBEB, #FEF3C7); border-color: #FCD34D; color: #92400E; }
+.medal-badge.medal-emerald { background: linear-gradient(135deg, #ECFDF5, #D1FAE5); border-color: #6EE7B7; color: #065F46; }
+.medal-badge.medal-sapphire { background: linear-gradient(135deg, #EFF6FF, #DBEAFE); border-color: #93C5FD; color: #1E40AF; }
+.medal-badge.medal-violet { background: linear-gradient(135deg, #F5F3FF, #EDE9FE); border-color: #C4B5FD; color: #5B21B6; }
+.medal-badge svg { flex-shrink: 0; }
+
+/* Özel Boş Durum Vektör İllüstrasyonları */
+.tc-empty-illus { width: 88px; height: 68px; margin-bottom: 4px; }
+
+
+
 
 

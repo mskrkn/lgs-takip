@@ -109,6 +109,9 @@
           <h2 class="page-title" id="page-title">Genel Bakış <span id="page-subtitle">Günlük Kokpit</span></h2>
         </div>
         <div class="header-right" style="display:flex;align-items:center;gap:10px">
+          <button type="button" class="tc-icon-btn tc-mobile-search-btn" id="tc-mobile-search-btn" onclick="toggleMobileQuickSearch()" title="Öğrenci ara" aria-label="Öğrenci ara">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
           <div class="tc-quick-search-wrap" id="tc-quick-search-wrap">
             <span class="tc-search-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
             <input type="search" id="tc-quick-search" class="tc-quick-search" placeholder="Öğrenci adı, no veya şube ara…" autocomplete="off">
@@ -126,14 +129,25 @@
         <!-- ============ 1. GENEL BAKIŞ (Öğretmen Günlük Kokpiti) ============ -->
         <section class="page-section active" id="page-dashboard">
           <div class="tc-hero-bar">
-            <div>
+            <div class="tc-hero-main">
               <p class="tc-eyebrow" id="greeting-date">-</p>
               <h1 class="tc-hero-title" id="greeting-title">Hoş geldiniz</h1>
               <p class="tc-hero-sub" id="greeting-sub">Sınıflarınızın sınav performansını, eksik kazanımları ve bekleyen işlemleri buradan yönetin.</p>
             </div>
-            <div class="tc-hero-actions">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="showPage('omr');renderOmrDefinePage()">📷 Optik Okuma</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="openQuickAssignmentCreator()">➕ Hızlı Ödev Ver</button>
+            <div class="tc-hero-right">
+              <div class="tc-hero-actions">
+                <button type="button" class="btn tc-btn-hero-ghost btn-sm" onclick="showPage('omr');renderOmrDefinePage()">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  Optik Okuma
+                </button>
+                <button type="button" class="btn tc-btn-accent btn-sm" onclick="openQuickAssignmentCreator()">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  Hızlı Ödev Ver
+                </button>
+              </div>
+              <div class="tc-hero-art-wrap" aria-hidden="true">
+                <img src="img/teacher-hero-art.jpg" alt="" loading="lazy" onerror="this.parentElement.style.display='none'">
+              </div>
             </div>
           </div>
 
@@ -142,39 +156,39 @@
 
           <!-- 4'lü Üst KPI Özeti -->
           <div class="tc-kpi-strip">
-            <article class="tc-kpi-card">
-              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Sorumlu Öğrenci</span><span class="tc-kpi-ic tc-ic-navy">👨‍🎓</span></div>
+            <article class="tc-kpi-card tc-kpi-navy">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Sorumlu Öğrenci</span><span class="tc-kpi-ic tc-ic-navy" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span></div>
               <div class="tc-kpi-val" id="stat-student-count">-</div>
               <div class="tc-kpi-foot" id="stat-class-count">Sınıflar yükleniyor…</div>
             </article>
-            <article class="tc-kpi-card">
-              <div class="tc-kpi-top"><span class="tc-kpi-lbl" id="stat-avg-label">Son Deneme Ort.</span><span class="tc-kpi-ic tc-ic-blue">📊</span></div>
+            <article class="tc-kpi-card tc-kpi-blue">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl" id="stat-avg-label">Son Deneme Ort.</span><span class="tc-kpi-ic tc-ic-blue" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span></div>
               <div class="tc-kpi-val" id="stat-avg-val">-</div>
               <div class="tc-kpi-foot" id="stat-avg-foot">Genel deneme ortalaması</div>
             </article>
-            <article class="tc-kpi-card">
-              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Gelişim Yönü</span><span class="tc-kpi-ic tc-ic-teal">📈</span></div>
+            <article class="tc-kpi-card tc-kpi-teal">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Gelişim Yönü</span><span class="tc-kpi-ic tc-ic-teal" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></span></div>
               <div class="tc-kpi-val" id="stat-growth">-</div>
               <div class="tc-kpi-foot" id="stat-growth-foot">Dönem içi net değişimi</div>
             </article>
-            <article class="tc-kpi-card">
-              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Takip Gereken</span><span class="tc-kpi-ic tc-ic-amber">⚠️</span></div>
+            <article class="tc-kpi-card tc-kpi-amber">
+              <div class="tc-kpi-top"><span class="tc-kpi-lbl">Takip Gereken</span><span class="tc-kpi-ic tc-ic-amber" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span></div>
               <div class="tc-kpi-val" id="stat-attention">-</div>
               <div class="tc-kpi-foot"><button type="button" class="tc-link-btn" onclick="showPage('students');setStudentFilter('attention', document.querySelector('#student-filter-pills [data-f=attention]'))">Listeyi incele →</button></div>
             </article>
           </div>
 
           <!-- Katman 2: Sınıflarım (Branş Odaklı Kartlar + Mini Trend) -->
-          <div id="dash-classes"><div class="card"><p class="text-muted">Sınıflarınız yükleniyor...</p></div></div>
+          <div id="dash-classes"><div class="card"><div class="tc-skel-stack"><div class="tc-skel tc-skel-lg"></div><div class="tc-skel tc-skel-md"></div><div class="tc-skel tc-skel-sm"></div></div></div></div>
 
           <div class="grid-2 mt-2" id="dash-two-streams">
             <div class="card" id="dash-general-card">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">📘</span> Genel Denemeler Özeti</h3></div>
-              <div id="dash-general-body"><p class="text-muted">Yükleniyor...</p></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon tc-svg-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span> Genel Denemeler Özeti</h3></div>
+              <div id="dash-general-body"><div class="tc-skel-stack"><div class="tc-skel tc-skel-md"></div><div class="tc-skel tc-skel-sm"></div></div></div>
             </div>
             <div class="card" id="dash-kazanim-card">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Kazanım Testleri (Optik)</h3></div>
-              <div id="dash-kazanim-body"><p class="text-muted">Yükleniyor...</p></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon tc-svg-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span> Kazanım Testleri (Optik)</h3></div>
+              <div id="dash-kazanim-body"><div class="tc-skel-stack"><div class="tc-skel tc-skel-md"></div><div class="tc-skel tc-skel-sm"></div></div></div>
             </div>
           </div>
 
@@ -188,20 +202,20 @@
           </div>
 
           <div class="card mt-2">
-            <div class="card-header"><h3 class="card-title"><span class="card-icon">🧭</span> Öncelikli Aksiyon Önerileri</h3></div>
-            <div id="priority-cards" class="priority-cards"><p class="text-muted">Yükleniyor...</p></div>
+            <div class="card-header"><h3 class="card-title"><span class="card-icon tc-svg-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span> Öncelikli Aksiyon Önerileri</h3></div>
+            <div id="priority-cards" class="priority-cards"><div class="tc-skel-stack" style="width:100%"><div class="tc-skel tc-skel-md"></div><div class="tc-skel tc-skel-sm"></div></div></div>
           </div>
 
           <div class="grid-2 mt-2">
             <div class="card">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">📈</span> Net Gelişim Grafiği</h3></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon tc-svg-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></span> Net Gelişim Grafiği</h3></div>
               <div class="chart-box" id="class-trend-box"><canvas id="class-trend-chart"></canvas></div>
               <p class="text-muted" id="growth-caption" style="margin-top:10px;font-size:13px"></p>
             </div>
 
             <div class="card" id="heatmap-section">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">🔥</span> Zayıf Kazanım Haritası</h3></div>
-              <div id="heatmap-list"><p class="text-muted">Yükleniyor...</p></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon tc-svg-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></span> Zayıf Kazanım Haritası</h3></div>
+              <div id="heatmap-list"><div class="tc-skel-stack"><div class="tc-skel tc-skel-md"></div><div class="tc-skel tc-skel-md"></div><div class="tc-skel tc-skel-sm"></div></div></div>
               <div class="ai-comment-box mt-2">
                 <span class="ai-comment-label">🤖 Edu AI Notu</span>
                 <span id="ai-comment-text">Henüz yeterli veri yok.</span>
@@ -211,14 +225,14 @@
 
           <div class="grid-2 mt-2">
             <div class="card">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">🧭</span> Risk &amp; Başarı Yönü Matrisi</h3></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon tc-svg-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><circle cx="9" cy="14" r="2"/><circle cx="15" cy="9" r="2"/><circle cx="18" cy="15" r="2"/></svg></span> Risk &amp; Başarı Yönü Matrisi</h3></div>
               <p class="text-muted" style="font-size:12.5px">Yatay: son denemelerdeki net değişimi · Dikey: güncel net. Noktaya tıklayınca öğrenci karnesi açılır.</p>
               <div class="risk-chart-box" id="risk-scatter-box"><canvas id="risk-scatter-chart"></canvas></div>
             </div>
 
             <div class="card">
-              <div class="card-header"><h3 class="card-title"><span class="card-icon">🎯</span> Öğrenci Performans Radarı</h3></div>
-              <div id="radar-columns" class="radar-columns"><p class="text-muted">Yükleniyor...</p></div>
+              <div class="card-header"><h3 class="card-title"><span class="card-icon tc-svg-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span> Öğrenci Performans Radarı</h3></div>
+              <div id="radar-columns" class="radar-columns"><div class="tc-skel-stack" style="width:100%"><div class="tc-skel tc-skel-md"></div><div class="tc-skel tc-skel-sm"></div></div></div>
             </div>
           </div>
         </section>
@@ -237,35 +251,35 @@
         <section class="page-section" id="page-students">
           <div class="student-kpi-grid" id="students-kpi-grid">
             <div class="student-kpi-card">
-              <div class="student-kpi-icon kpi-purple">👨‍🎓</div>
+              <div class="student-kpi-icon kpi-purple" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
               <div>
                 <div class="student-kpi-val" id="kpi-total-students">-</div>
                 <div class="student-kpi-lbl">Toplam Öğrenci</div>
               </div>
             </div>
             <div class="student-kpi-card">
-              <div class="student-kpi-icon kpi-blue">📊</div>
+              <div class="student-kpi-icon kpi-blue" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
               <div>
                 <div class="student-kpi-val" id="kpi-class-avg-net">-</div>
                 <div class="student-kpi-lbl">Sınıf Ortalaması</div>
               </div>
             </div>
             <div class="student-kpi-card">
-              <div class="student-kpi-icon kpi-orange">🏆</div>
+              <div class="student-kpi-icon kpi-orange" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></div>
               <div>
                 <div class="student-kpi-val" id="kpi-top-student-net">-</div>
                 <div class="student-kpi-lbl" id="kpi-top-student-name">Sınıf Birincisi</div>
               </div>
             </div>
             <div class="student-kpi-card">
-              <div class="student-kpi-icon kpi-green">🚀</div>
+              <div class="student-kpi-icon kpi-green" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
               <div>
                 <div class="student-kpi-val" id="kpi-rising-count">-</div>
                 <div class="student-kpi-lbl">Yükselişte Olanlar</div>
               </div>
             </div>
             <div class="student-kpi-card">
-              <div class="student-kpi-icon kpi-rose">⚠️</div>
+              <div class="student-kpi-icon kpi-rose" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
               <div>
                 <div class="student-kpi-val" id="kpi-attention-count">-</div>
                 <div class="student-kpi-lbl">Takip Gerekenler</div>
@@ -585,22 +599,22 @@
     </main>
   </div>
 
-  <!-- Mobil Saha Alt Menüsü (Faz 4: Optik Okuma ve Ödevler doğrudan erişimde) -->
-  <nav class="mobile-bottom-nav" id="mobile-bottom-nav">
+  <!-- Mobil Saha Alt Menüsü (SVG İkonlu App Tarzı Alt Bar) -->
+  <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Hızlı alt menü">
     <button type="button" class="mobile-nav-item active" data-page="dashboard">
-      <span class="mobile-nav-icon">🏠</span><span class="mobile-nav-label">Kokpit</span>
+      <span class="mobile-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span><span class="mobile-nav-label">Kokpit</span>
     </button>
     <button type="button" class="mobile-nav-item" data-page="students">
-      <span class="mobile-nav-icon">👨‍🎓</span><span class="mobile-nav-label">Öğrenciler</span>
+      <span class="mobile-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span class="mobile-nav-label">Öğrenciler</span>
     </button>
     <button type="button" class="mobile-nav-item" data-page="omr">
-      <span class="mobile-nav-icon">📷</span><span class="mobile-nav-label">Optik</span>
+      <span class="mobile-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span><span class="mobile-nav-label">Optik</span>
     </button>
     <button type="button" class="mobile-nav-item" data-page="assignments">
-      <span class="mobile-nav-icon">📋</span><span class="mobile-nav-label">Ödevler</span>
+      <span class="mobile-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span><span class="mobile-nav-label">Ödevler</span>
     </button>
     <button type="button" class="mobile-nav-item" data-page="message">
-      <span class="mobile-nav-icon">💬</span><span class="mobile-nav-label">İletişim</span>
+      <span class="mobile-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="mobile-nav-label">İletişim</span>
     </button>
   </nav>
 
