@@ -1357,6 +1357,221 @@ html.ogretmen-kabuk-html body.ogretmen-kabuk .modal-student-hero .hero-metric-ti
 .eh-y { color: #DC2626; }
 .eh-b { color: #64748B; }
 
+/* ============================================================
+   GECE MODU (DARK THEME) — html[data-theme="dark"]
+   ============================================================ */
+html[data-theme="dark"].ogretmen-kabuk-html,
+html[data-theme="dark"] body.ogretmen-kabuk {
+  --tc-bg: #070D19;
+  --tc-surface: #0F172A;
+  --tc-surface-2: #162033;
+  --tc-text: #F1F5F9;
+  --tc-muted: #94A3B8;
+  --tc-muted-strong: #CBD5E1;
+  --tc-line: #1E293B;
+  --bg-primary: #070D19;
+  --bg-secondary: #0F172A;
+  --bg-card: #0F172A;
+  --bg-glass: #162033;
+  --bg-glass-border: #1E293B;
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  color-scheme: dark;
+  background: #070D19 !important;
+  color: #F1F5F9 !important;
+}
+
+html[data-theme="dark"] body.ogretmen-kabuk .header {
+  background: rgba(7, 13, 25, .90) !important;
+  border-bottom-color: #1E293B !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .page-title,
+html[data-theme="dark"] body.ogretmen-kabuk .modal-header h2,
+html[data-theme="dark"] body.ogretmen-kabuk .card-title,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-section-heading,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-kpi-val,
+html[data-theme="dark"] body.ogretmen-kabuk .student-kpi-val,
+html[data-theme="dark"] body.ogretmen-kabuk .student-name-main,
+html[data-theme="dark"] body.ogretmen-kabuk .net-cell-badge,
+html[data-theme="dark"] body.ogretmen-kabuk .badge-net,
+html[data-theme="dark"] body.ogretmen-kabuk .card-stat-item .val,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-empty-state h4 {
+  color: #F8FAFC !important;
+  -webkit-text-fill-color: #F8FAFC !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .page-title span {
+  color: #94A3B8 !important;
+  -webkit-text-fill-color: #94A3B8 !important;
+}
+
+html[data-theme="dark"] body.ogretmen-kabuk .card,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-kpi-card,
+html[data-theme="dark"] body.ogretmen-kabuk .student-kpi-card,
+html[data-theme="dark"] body.ogretmen-kabuk .student-grid-card,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-subtabs,
+html[data-theme="dark"] body.ogretmen-kabuk .detail-tabs-bar,
+html[data-theme="dark"] body.ogretmen-kabuk .ranked-table-wrapper,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-wrap,
+html[data-theme="dark"] body.ogretmen-kabuk .modal,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-notif-drawer,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-search-dropdown {
+  background: #0F172A !important;
+  border-color: #1E293B !important;
+  color: #F1F5F9 !important;
+}
+
+html[data-theme="dark"] body.ogretmen-kabuk .summary-tile,
+html[data-theme="dark"] body.ogretmen-kabuk .student-toolbar,
+html[data-theme="dark"] body.ogretmen-kabuk .card-stats-row,
+html[data-theme="dark"] body.ogretmen-kabuk .ai-comment-box,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-assign-row,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-err-col,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-sim-row,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-guide-col,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-skill-card,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-note-item,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-nav-group {
+  background: #162033 !important;
+  border-color: #24324A !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .sd-err-list li,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-sp-tile {
+  background: #0F172A !important;
+  border-color: #24324A !important;
+  color: #F1F5F9 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .sd-sp-tile .v { color: #F8FAFC !important; }
+html[data-theme="dark"] body.ogretmen-kabuk .sd-spotlight {
+  background: linear-gradient(135deg, rgba(30, 58, 138, .28) 0%, rgba(15, 118, 110, .24) 100%) !important;
+  border-color: #1E3A5F !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .sd-spotlight-title { color: #F8FAFC !important; }
+html[data-theme="dark"] body.ogretmen-kabuk .sd-spotlight-weak { color: #CBD5E1 !important; border-top-color: #24324A; }
+
+html[data-theme="dark"] body.ogretmen-kabuk .tc-icon-btn,
+html[data-theme="dark"] body.ogretmen-kabuk .menu-toggle,
+html[data-theme="dark"] body.ogretmen-kabuk .btn-secondary,
+html[data-theme="dark"] body.ogretmen-kabuk .btn-ghost,
+html[data-theme="dark"] body.ogretmen-kabuk .filter-pill,
+html[data-theme="dark"] body.ogretmen-kabuk .btn-detail-sm,
+html[data-theme="dark"] body.ogretmen-kabuk .view-toggle-btns,
+html[data-theme="dark"] body.ogretmen-kabuk .sd-mini-act {
+  background: #162033 !important;
+  border-color: #293852 !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .btn-secondary:hover,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-icon-btn:hover,
+html[data-theme="dark"] body.ogretmen-kabuk .filter-pill:hover {
+  background: #1E293B !important;
+  border-color: #3B4F71 !important;
+  color: #fff !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .btn-primary,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-subtab.active,
+html[data-theme="dark"] body.ogretmen-kabuk .detail-tab-btn.active,
+html[data-theme="dark"] body.ogretmen-kabuk .filter-pill.active,
+html[data-theme="dark"] body.ogretmen-kabuk .view-toggle-btn.active {
+  background: #0D9488 !important;
+  border-color: #0D9488 !important;
+  color: #fff !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .detail-tab-btn,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-subtab {
+  color: #94A3B8 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .detail-tab-btn:hover,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-subtab:hover {
+  background: #162033 !important;
+  color: #F8FAFC !important;
+}
+
+html[data-theme="dark"] body.ogretmen-kabuk .tc-quick-search,
+html[data-theme="dark"] body.ogretmen-kabuk .form-control,
+html[data-theme="dark"] body.ogretmen-kabuk .form-input,
+html[data-theme="dark"] body.ogretmen-kabuk .form-select,
+html[data-theme="dark"] body.ogretmen-kabuk .sort-select,
+html[data-theme="dark"] body.ogretmen-kabuk input[type="text"],
+html[data-theme="dark"] body.ogretmen-kabuk input[type="number"],
+html[data-theme="dark"] body.ogretmen-kabuk input[type="date"],
+html[data-theme="dark"] body.ogretmen-kabuk input[type="password"],
+html[data-theme="dark"] body.ogretmen-kabuk select,
+html[data-theme="dark"] body.ogretmen-kabuk textarea {
+  background: #0B1221 !important;
+  border-color: #293852 !important;
+  color: #F1F5F9 !important;
+}
+
+html[data-theme="dark"] body.ogretmen-kabuk table.simple-table th,
+html[data-theme="dark"] body.ogretmen-kabuk table.ranked-table th,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-table thead th {
+  background: #162033 !important;
+  color: #CBD5E1 !important;
+  border-color: #24324A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk table.simple-table td,
+html[data-theme="dark"] body.ogretmen-kabuk table.ranked-table td,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-table td,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-table th {
+  color: #E2E8F0 !important;
+  border-color: #1E293B !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .eh-table .eh-sticky {
+  background: #131D30 !important;
+  color: #F1F5F9 !important;
+  border-right-color: #24324A !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .eh-row-total td,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-row-total th.eh-sticky {
+  background: rgba(13, 148, 136, .16) !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .eh-row-rank td,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-row-rank th.eh-sticky {
+  background: #111B2E !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .eh-exam-name,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-total-val,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-net-val,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-rank b { color: #F8FAFC !important; }
+html[data-theme="dark"] body.ogretmen-kabuk .eh-exam-date,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-dyb {
+  background: #0B1221 !important;
+  border-color: #24324A !important;
+  color: #CBD5E1 !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk table.ranked-table tbody tr:hover,
+html[data-theme="dark"] body.ogretmen-kabuk .eh-table tbody tr:not(.eh-row-total):not(.eh-row-rank):hover td {
+  background: #162033 !important;
+}
+
+html[data-theme="dark"] body.ogretmen-kabuk .tc-svg-ic,
+html[data-theme="dark"] body.ogretmen-kabuk .tc-ic-navy { background: #1E293B; color: #E2E8F0; }
+html[data-theme="dark"] body.ogretmen-kabuk .tc-ic-blue { background: rgba(37, 99, 235, .22); color: #93C5FD; }
+html[data-theme="dark"] body.ogretmen-kabuk .tc-ic-teal { background: rgba(13, 148, 136, .22); color: #5EEAD4; }
+html[data-theme="dark"] body.ogretmen-kabuk .tc-ic-amber { background: rgba(245, 158, 11, .22); color: #FCD34D; }
+html[data-theme="dark"] body.ogretmen-kabuk .tc-skel {
+  background: linear-gradient(90deg, #162033 25%, #1E293B 50%, #162033 75%);
+  background-size: 480px 100%;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .sd-cum-box.is-chronic { background: rgba(153, 27, 27, .18); border-color: rgba(248, 113, 113, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .sd-cum-box.is-resolved { background: rgba(22, 101, 52, .20); border-color: rgba(74, 222, 128, .35); }
+html[data-theme="dark"] body.ogretmen-kabuk .sd-cum-item { background: rgba(15, 23, 42, .85); color: #F1F5F9; }
+html[data-theme="dark"] body.ogretmen-kabuk .sd-guide-col ul { color: #CBD5E1; }
+html[data-theme="dark"] body.ogretmen-kabuk .heatmap-row { border-bottom-color: #1E293B; }
+html[data-theme="dark"] body.ogretmen-kabuk .hm-bar { background: #1E293B; }
+html[data-theme="dark"] body.ogretmen-kabuk .mobile-bottom-nav {
+  background: rgba(15, 23, 42, .94) !important;
+  border-top-color: #1E293B !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .mobile-nav-item.active { color: #F8FAFC !important; }
+html[data-theme="dark"] body.ogretmen-kabuk .mobile-nav-item.active .mobile-nav-icon {
+  background: rgba(245, 158, 11, .22);
+  color: #FCD34D;
+}
+
+
 
 
 
