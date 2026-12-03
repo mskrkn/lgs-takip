@@ -13,6 +13,7 @@ kurulmamis) Drive havuzu sessizce devre disi kalir, sadece native question_bank
 sorulari kullanilir (bkz. bolum 7 - hata/kullanilabilirlik senaryolari).
 """
 
+import json
 import os
 import sys
 import threading
@@ -42,6 +43,9 @@ SERVICE_ACCOUNT_KEY_PATH = os.path.join(
 # Sartname bolum 17 (edupusula-soru-merkezi-prompt.md) - Sheets'teki gercek
 # kolon sirasiyla BIREBIR eslesmeli.
 SHEET_RANGE = "Sorular!A:Q"
+# Soru Merkezi'nin baski kartlari (JSON). R:W (buyuk soru_json) okunmasin diye
+# ayri aralik; sutun henuz yoksa havuz baski karti olmadan calisir.
+BASKI_RANGE = "Sorular!X:X"
 SHEET_COLUMNS = [
     "soru_id", "display_id", "durum", "sinif_duzeyi", "ders",
     "konu_id", "konu_adi", "kazanim_kodu", "kazanim_adi",
@@ -175,16 +179,48 @@ def _fetch_all_from_sheets():
     service = _init_sheets_service()
     if service is None:
         raise RuntimeError("Sheets servisi kullanilamiyor (baslatma hatasi)")
-    result = (
-        service.spreadsheets()
-        .values()
-        .get(spreadsheetId=SHEET_ID, range=SHEET_RANGE)
-        .execute(num_retries=2)
-    )
-    rows = result.get("values", [])
-    if not rows:
-        return []
-    return [_row_to_dict(r) for r in rows[1:] if r]  # ilk satir baslik
+    values = service.spreadsheets().values()
+    baski = []
+    try:
+        result = values.batchGet(spreadsheetId=SHEET_ID, ranges=[SHEET_RANGE, BASKI_RANGE]).execute(num_retries=2)
+        ranges = result.get("valueRanges", [])
+        rows = ranges[0].get("values", []) if ranges else []
+        baski = ranges[1].get("values", []) if len(ranges) > 1 else []
+    except Exception as exc:
+        # 400: X sutunu sayfada yok. Diger hatalar (ag, kota) eskisi gibi yukari gider.
+        if getattr(getattr(exc, "resp", None), "status", None) not in (400, "400"):
+            raise
+        rows = values.get(spreadsheetId=SHEET_ID, range=SHEET_RANGE).execute(num_retries=2).get("values", [])
+    out = []
+    for i, r in enumerate(rows):
+        if i == 0 or not r:  # ilk satir baslik
+            continue
+        item = _row_to_dict(r)
+        item["baski"] = _parse_baski(baski[i][0] if i < len(baski) and baski[i] else None)
+        out.append(item)
+    return out
+
+
+def _parse_baski(text):
+    """X sutunu: {"g": [url, genislik, yukseklik], "d": [...] | null}. Bozuk ya da
+    beklenmeyen deger yok sayilir (cikti normal gorselle alinir)."""
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+
+        def kart(v):
+            if v is None:
+                return None
+            url, w, h = v
+            if not str(url).startswith("https://") or not (w > 0 and h > 0):
+                raise ValueError("gecersiz kart")
+            return {"url": url, "w": w, "h": h}
+
+        genis = kart(data["g"])
+        return {"genis": genis, "dar": kart(data.get("d"))} if genis else None
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
 
 
 def get_all_questions(force_refresh=False):

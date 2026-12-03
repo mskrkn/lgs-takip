@@ -11590,6 +11590,7 @@ def api_teacher_assignment_print(assignment_id):
             dogru, kod, tur = d.get("dogru_cevap"), d.get("display_id"), d.get("soru_turu")
             text = None
         else:
+            d = {}
             value = f"native:{r['question_bank_id']}"
             dogru, kod, tur, text = r["correct_answer"], r["display_code"], r["question_type"], r["question_text"]
         p = pool.get(value) or {}
@@ -11602,6 +11603,8 @@ def api_teacher_assignment_print(assignment_id):
             "correct": harf.group(1).upper() if harf else ((dogru or "").strip() or None),
             "multipleChoice": bool(harf) or "coktan" in (tur or "").lower(),
             "available": bool(p),
+            # Kağıda göre dizilmiş soru görseli (Soru Merkezi). Yoksa imageUrl basılır.
+            "print": d.get("baski") if p else None,
         }
 
     shared = [_q(r) for r in rows if r["student_id"] is None]

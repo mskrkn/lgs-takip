@@ -97,9 +97,16 @@
       </header>`;
   }
 
-  function questionHtml(q, no, o) {
+  // Baskı kartının kâğıt genişliği sabittir (yazı puntosu bundan çıkar), bu yüzden
+  // sütuna yalnızca dar kart, sayfa genişliğine yalnızca geniş kart konur.
+  function questionHtml(q, no, o, wide) {
+    const card = q.print && (wide ? q.print.genis : q.print.dar);
     let body;
-    if (q.imageUrl) {
+    if (card) {
+      // Kart yüklenemezse normal görsele düşülür.
+      const eski = q.imageUrl ? ` data-fallback="${esc(q.imageUrl)}"` : '';
+      body = `<img class="pr-q-card" src="${esc(card.url)}" width="${card.w}" height="${card.h}" alt="Soru ${no}" loading="eager" data-wait="1"${eski}>`;
+    } else if (q.imageUrl) {
       body = `<img class="pr-q-img" src="${esc(q.imageUrl)}" alt="Soru ${no}" loading="eager" data-wait="1">`;
     } else if (q.questionText) {
       body = `<div class="pr-q-text">${esc(q.questionText)}</div>`;
@@ -108,7 +115,29 @@
     }
     const meta = o.meta && (q.kazanimKodu || q.topicName)
       ? `<div class="pr-q-meta">${esc(q.kazanimKodu || '')}${q.kazanimAdi ? ' ' + esc(q.kazanimAdi) : (q.topicName ? ' ' + esc(q.topicName) : '')}</div>` : '';
-    return `<li class="pr-q"><span class="pr-q-no">${no}</span><div class="pr-q-body">${body}${meta}</div></li>`;
+    return `<li class="pr-q${wide ? ' pr-q-wide' : ''}"><span class="pr-q-no">${no}</span><div class="pr-q-body">${body}${meta}</div></li>`;
+  }
+
+  // Soru SIRASI korunur (öğrencinin ekranı, QR ve öğretmenin cevap tablosu aynı
+  // sırayı kullanır). Art arda iki dar soru yan yana, geniş soru tek başına satır
+  // olur; yanına eş bulamayan dar soru boş yarım sütun bırakmamak için geniş basılır.
+  function questionsHtml(questions, o) {
+    if (o.cols === '1') {
+      return `<ol class="pr-questions">${questions.map((q, i) => questionHtml(q, i + 1, o, true)).join('')}</ol>`;
+    }
+    const narrow = q => (q.print ? !!q.print.dar : true);
+    let html = '';
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      const next = questions[i + 1];
+      if (narrow(q) && next && narrow(next)) {
+        html += `<li class="pr-row"><ol class="pr-pair">${questionHtml(q, i + 1, o, false)}${questionHtml(next, i + 2, o, false)}</ol></li>`;
+        i++;
+      } else {
+        html += questionHtml(q, i + 1, o, true);
+      }
+    }
+    return `<ol class="pr-questions">${html}</ol>`;
   }
 
   function gridHtml(questions) {
@@ -125,7 +154,7 @@
     return `
       <section class="pr-sheet">
         ${headerHtml(label, student && student.name, student && student.schoolNumber)}
-        <ol class="pr-questions">${questions.map((q, i) => questionHtml(q, i + 1, o)).join('')}</ol>
+        ${questionsHtml(questions, o)}
         ${o.grid ? gridHtml(questions) : ''}
         <footer class="pr-foot">${esc(DATA.school.shortName || DATA.school.name)} · ${esc(DATA.assignment.title)}${label ? ' · ' + esc(label) : ''}</footer>
       </section>`;
@@ -198,6 +227,16 @@
       if (!im.complete) {
         im.addEventListener('load', update, { once: true });
         im.addEventListener('error', () => {
+          if (im.dataset.fallback) {
+            const alt = document.createElement('img');
+            alt.className = 'pr-q-img';
+            alt.dataset.wait = '1';
+            alt.alt = im.alt;
+            alt.src = im.dataset.fallback;
+            im.replaceWith(alt);
+            waitForImages();
+            return;
+          }
           im.outerHTML = '<div class="pr-q-missing">Görsel yüklenemedi.</div>';
           update();
         }, { once: true });

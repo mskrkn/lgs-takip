@@ -50,12 +50,19 @@ body[data-size="kompakt"] { --pr-q-gap: 6px; --pr-font: 11.5px; }
 .pr-line-short { width: 70px; }
 .pr-desc { margin: 8px 0 0; font-size: 12px; font-style: italic; }
 
-.pr-questions { list-style: none; margin: 0; padding: 0; column-gap: 9mm; column-rule: 1px solid var(--pr-line); flex: 1; }
-body[data-cols="2"] .pr-questions { column-count: 2; }
+.pr-questions { list-style: none; margin: 0; padding: 0; flex: 1; }
+.pr-row { break-inside: avoid; page-break-inside: avoid; }
+.pr-pair { list-style: none; margin: 0 0 var(--pr-q-gap); padding: 0 0 var(--pr-q-gap); border-bottom: 1px dashed var(--pr-line); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9mm; }
+.pr-pair .pr-q { margin: 0; padding: 0; border: 0; }
 .pr-q { display: flex; gap: 8px; break-inside: avoid; page-break-inside: avoid; margin: 0 0 var(--pr-q-gap); padding-bottom: var(--pr-q-gap); border-bottom: 1px dashed var(--pr-line); }
 .pr-q-no { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--pr-ink); color: #fff; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .pr-q-body { flex: 1; min-width: 0; }
 .pr-q-img { display: block; max-width: 100%; height: auto; }
+/* Baskı kartı: ölçüsü punto hesabıyla üretildi, sütunu tam doldurur. */
+.pr-q-card { display: block; width: 100%; height: auto; }
+body[data-size="kompakt"] .pr-q-card { width: 88%; }
+/* Kartı olmayan soru sayfa genişliğinde dev yazıyla çıkmasın. */
+.pr-q-wide .pr-q-img { max-width: 160mm; }
 body[data-size="kompakt"] .pr-q-img { max-height: 70mm; width: auto; }
 .pr-q-text { white-space: pre-wrap; line-height: 1.5; }
 .pr-q-missing { color: #991B1B; font-style: italic; }
@@ -87,7 +94,7 @@ body[data-size="kompakt"] .pr-q-img { max-height: 70mm; width: auto; }
 @media (max-width: 760px) {
   .pr-actions { margin-left: 0; width: 100%; justify-content: space-between; }
   .pr-sheet { padding: 6mm; min-height: 0; }
-  body[data-cols="2"] .pr-questions { column-count: 1; }
+  .pr-pair { grid-template-columns: minmax(0, 1fr); }
   .pr-student { flex-direction: column; gap: 8px; }
   .pr-line { width: 160px; }
 }
@@ -100,7 +107,7 @@ body[data-size="kompakt"] .pr-q-img { max-height: 70mm; width: auto; }
   #pr-root { padding: 0; display: block; }
   .pr-sheet { width: auto; min-height: 0; padding: 0; box-shadow: none; display: block; break-after: page; page-break-after: always; }
   .pr-sheet:last-child { break-after: auto; page-break-after: auto; }
-  body[data-cols="2"] .pr-questions { column-count: 2; }
+  .pr-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .pr-student { flex-direction: row; }
   .pr-q-no, .pr-key th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
