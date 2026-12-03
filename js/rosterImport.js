@@ -108,18 +108,73 @@ const RosterImport = {
         <div class="table-wrapper" style="max-height:280px;overflow:auto;margin-top:8px">
           <table style="width:100%;border-collapse:collapse;font-size:12px">
             <tr style="text-align:left;color:var(--text-muted)"><th style="padding:6px">Sınıf</th><th style="padding:6px">Öğrenci Sayısı</th></tr>
-            ${data.classes.map(c => `<tr style="border-top:1px solid var(--bg-glass-border)"><td style="padding:6px">${c.className}</td><td style="padding:6px">${c.students.length}</td></tr>`).join('')}
+            ${data.classes.map((c, i) => this._previewRow(c, i)).join('')}
           </table>
-        </div>`;
+        </div>
+        ${data.classes.some(c => c.subeGuessed) ? `
+        <div style="margin-top:10px;padding:10px;border:1px solid var(--warning);border-radius:8px;font-size:13px">
+          ⚠️ Bazı sayfalarda şube adı yazmıyor. Harfler <b>sırayla tahmin edildi</b>; ilk/son öğrenciye bakarak
+          kontrol edin, yanlışsa kutudan düzeltin.
+          <label style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer">
+            <input type="checkbox" id="roster-sube-checked"> Şube harflerini kontrol ettim
+          </label>
+        </div>` : ''}`;
       document.getElementById('roster-confirm-btn').style.display = '';
     } catch (err) {
       statusEl.innerHTML = `<p style="color:var(--danger)">❌ ${err.message}</p>`;
     }
   },
 
+  _esc(text) {
+    return String(text ?? '').replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+  },
+
+  _previewRow(c, i) {
+    const name = s => this._esc(`${s.schoolNumber} ${s.firstName} ${s.lastName}`);
+    const sinif = c.subeGuessed
+      ? `${c.grade}/<input type="text" class="roster-sube" data-index="${i}" value="${this._esc(c.sube)}" maxlength="1"
+           aria-label="PDF sayfa ${c.page} şube harfi"
+           style="width:34px;text-align:center;text-transform:uppercase;border:1px solid var(--warning);border-radius:6px;padding:3px">
+         <span class="text-muted">sayfa ${c.page}</span>`
+      : this._esc(c.className);
+    const missing = c.expectedCount > c.students.length
+      ? ` <span style="color:var(--danger)">⚠️ listede ${c.expectedCount} sıra var</span>` : '';
+    return `<tr style="border-top:1px solid var(--bg-glass-border)">
+      <td style="padding:6px;white-space:nowrap">${sinif}</td>
+      <td style="padding:6px">${c.students.length}${missing}
+        <div class="text-muted" style="font-size:11px">${name(c.students[0])} … ${name(c.students[c.students.length - 1])}</div></td></tr>`;
+  },
+
+  // Tahmini şube harflerini kutulardan okur; sorun varsa mesaj döndürür.
+  _applySubeInputs() {
+    const classes = this._parsed.classes;
+    if (!classes.some(c => c.subeGuessed)) return null;
+    for (const input of document.querySelectorAll('#roster-import-preview .roster-sube')) {
+      const c = classes[Number(input.dataset.index)];
+      const sube = input.value.trim().toLocaleUpperCase('tr-TR');
+      if (!/^[A-ZÇĞİÖŞÜ]$/.test(sube)) return `PDF sayfa ${c.page} için geçerli bir şube harfi yazın.`;
+      c.sube = sube;
+      c.className = `${c.grade}/${sube}`;
+    }
+    const seen = new Set();
+    for (const c of classes) {
+      if (seen.has(c.className)) return `${c.className} birden fazla kez kullanılmış, şube harflerini düzeltin.`;
+      seen.add(c.className);
+    }
+    if (!document.getElementById('roster-sube-checked')?.checked) {
+      return 'Devam etmek için "Şube harflerini kontrol ettim" kutusunu işaretleyin.';
+    }
+    return null;
+  },
+
   async confirm() {
     if (!this._parsed) return;
     const statusEl = document.getElementById('roster-import-status');
+    const problem = this._applySubeInputs();
+    if (problem) {
+      UI.toast(problem, 'warning');
+      return;
+    }
     const confirmBtn = document.getElementById('roster-confirm-btn');
     confirmBtn.disabled = true;
     statusEl.innerHTML = `<p class="text-muted">⏳ İçe aktarılıyor (${this._parsed.totalStudents} öğrenci)...</p>`;
