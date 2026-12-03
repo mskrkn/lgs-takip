@@ -5639,6 +5639,16 @@ _ROSTER_HEADER_RE = re.compile(
 )
 _ROSTER_COL_LABELS = {"S.No": "sno", "Öğrenci No": "no", "Adı": "ad", "Soyadı": "soyad", "Cinsiyeti": "cinsiyet"}
 _ROSTER_COL_TOLERANCE_PT = 8.0
+_ROSTER_SUBE_SIRASI = "ABCDEFGHIJKLMNOPRSTUVYZ"
+
+
+def _roster_next_sube(sube):
+    """Başlıksız şube sayfası için sıradaki harf ÖNERİSİ (admin önizlemede
+    onaylar/düzeltir). Bilinmeyen ya da son harften sonra boş döner."""
+    if sube == "Ç":
+        return "D"
+    i = _ROSTER_SUBE_SIRASI.find(sube) if sube else -1
+    return _ROSTER_SUBE_SIRASI[i + 1:i + 2] if i >= 0 else ""
 
 
 def _parse_student_roster_pdf(pdf_bytes):
@@ -5649,17 +5659,25 @@ def _parse_student_roster_pdf(pdf_bytes):
     bu yüzden tolerans payı kullanılır). Bir satır kümesinde no/ad/soyad/
     cinsiyet alanlarının HEPSİ net bir sütuna oturmuyorsa (ör. alt bilgi
     satırı "Kız Öğrenci Sayısı: ...") o küme sessizce atlanır - ayrı bir
-    "alt bilgiyi tanı" kuralına gerek kalmadan doğal bir güvenlik filtresi."""
+    "alt bilgiyi tanı" kuralına gerek kalmadan doğal bir güvenlik filtresi.
+
+    Liste Excel'den PDF'e çevrilmişse "Cinsiyeti" başlığı sayfaya sığmayıp
+    kesilebilir, şube/sütun başlıkları da yalnızca ilk sayfada kalabilir.
+    Başlıksız sayfa önceki sayfanın sütunlarıyla okunur: S.No 1'den
+    başlıyorsa YENİ şubedir (harf tahmini, subeGuessed=True), kaldığı yerden
+    sürüyorsa önceki şubenin devamıdır."""
     doc = pdf_question_extractor.fitz.open(stream=pdf_bytes, filetype="pdf")
     classes = []
     school_name_guess = None
+    last_col_x = None   # başlıksız sayfalar için son görülen sütun konumları
+    last_class = None
 
     for pno in range(doc.page_count):
         page = doc[pno]
         raw_lines = []
         for block in page.get_text("dict").get("blocks", []):
             for line in block.get("lines", []):
-                text = "".join(s.get("text", "") for s in line.get("spans", [])).strip()
+                text = "".join(s.get("text", "") for s in line.get("spans", [])).replace(" ", " ").strip()
                 if not text:
                     continue
                 bbox = line["bbox"]
@@ -5674,20 +5692,26 @@ def _parse_student_roster_pdf(pdf_bytes):
                 if m:
                     header_match = m
             key = _ROSTER_COL_LABELS.get(text.strip())
+            if not key and len(text) >= 3 and "Cinsiyeti".startswith(text):
+                key = "cinsiyet"  # sayfa kenarında kesilmiş başlık
             if key:
                 col_x[key] = x0
                 col_header_y0 = y0 if col_header_y0 is None else max(col_header_y0, y0)
-        if not header_match or len(col_x) < 5:
-            continue  # bu sayfa tanınan bir sınıf listesi sayfası değil
+        headerless = not header_match and not col_x and last_col_x is not None
+        if headerless:
+            col_x, col_header_y0 = last_col_x, -10.0
+        elif not header_match or len(col_x) < 5:
+            # bu sayfa tanınan bir sınıf listesi sayfası değil; ardından gelen
+            # başlıksız sayfalar da önceki şubeye bağlanamaz
+            if header_match or len(col_x) > 1:
+                last_col_x = last_class = None
+            continue
 
         if school_name_guess is None:
             for _y0, _x0, text in raw_lines:
                 if "Müdürlüğü" in text:
                     school_name_guess = text
                     break
-
-        grade = int(header_match.group(1))
-        sube = header_match.group(2).upper()
 
         data_lines = [(y0, x0, text) for y0, x0, text in raw_lines if y0 > col_header_y0 + 3]
         data_lines.sort()
@@ -5711,6 +5735,8 @@ def _parse_student_roster_pdf(pdf_bytes):
         for row in rows:
             if not all(k in row for k in ("no", "ad", "soyad", "cinsiyet")):
                 continue  # eksik alanlı küme (ör. alt bilgi satırı) - atla
+            if headerless and (not row["no"].isdigit() or row["cinsiyet"] not in ("Kız", "Erkek")):
+                continue  # başlıkla doğrulanmamış sayfada daha sıkı filtre
             students.append({
                 "schoolNumber": row["no"],
                 "firstName": row["ad"],
@@ -5720,18 +5746,50 @@ def _parse_student_roster_pdf(pdf_bytes):
         if not students:
             continue
 
+        # S.No değerleri (başlığına göre ortalı, o yüzden sütun toleransıyla
+        # değil "Öğrenci No sütununun solunda" diye aranır)
+        snos = [int(t) for _y, x, t in data_lines if x < col_x["no"] - 15 and t.isdigit()]
+        max_sno = max(snos, default=0)
+
+        if headerless:
+            first_sno = min(snos, default=1)
+            if first_sno > 1 and last_class:
+                last_class["students"].extend(students)
+                last_class["expectedCount"] = max(last_class["expectedCount"], max_sno)
+                continue
+            if not last_class:
+                continue
+            grade = last_class["grade"]
+            sube = _roster_next_sube(last_class["sube"])
+            last_class = {
+                "grade": grade, "sube": sube, "className": f"{grade}/{sube}",
+                "label": f"PDF sayfa {pno + 1}", "students": students,
+                "subeGuessed": True, "page": pno + 1, "expectedCount": max_sno,
+            }
+            classes.append(last_class)
+            continue
+
+        grade = int(header_match.group(1))
+        sube = header_match.group(2).upper()
+        last_col_x = col_x
+
         # Kalabalık bir şube (ör. 57 öğrenci) e-Okul dışa aktarımında BİRDEN
         # FAZLA sayfaya (her sayfa kendi başlığını tekrarlayarak) yayılabilir
         # - aynı (grade, sube) ile daha önce görülmüş bir sınıf varsa yeni
         # sayfa AYRI bir sınıf değil, o sınıfın DEVAMI sayılıp birleştirilir.
-        existing_class = next((c for c in classes if c["grade"] == grade and c["sube"] == sube), None)
+        existing_class = next((c for c in classes if c["grade"] == grade and c["sube"] == sube
+                               and not c["subeGuessed"]), None)
         if existing_class:
             existing_class["students"].extend(students)
+            existing_class["expectedCount"] = max(existing_class["expectedCount"], max_sno)
+            last_class = existing_class
         else:
-            classes.append({
+            last_class = {
                 "grade": grade, "sube": sube, "className": f"{grade}/{sube}",
                 "label": header_match.group(0), "students": students,
-            })
+                "subeGuessed": False, "page": pno + 1, "expectedCount": max_sno,
+            }
+            classes.append(last_class)
 
     doc.close()
     return {"schoolNameGuess": school_name_guess, "classes": classes}
