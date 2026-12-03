@@ -32,12 +32,12 @@ const RosterImport = {
     overlay.className = 'modal-overlay active';
     overlay.id = 'roster-import-modal';
     overlay.innerHTML = `
-      <div class="modal">
+      <div class="modal" style="display:flex;flex-direction:column;overflow:hidden">
         <div class="modal-header">
           <h2>📋 Sınıf Listesi PDF ile Toplu Öğrenci Ekle</h2>
           <button class="modal-close" onclick="RosterImport.close()">✕</button>
         </div>
-        <div class="modal-body">
+        <div class="modal-body" style="flex:1;min-height:0;overflow-y:auto">
           <p class="text-muted" style="font-size:13px;margin-bottom:12px">
             e-Okul'un ürettiği resmi "Sınıf Listesi" PDF'ini yükleyin (bir okulun tüm sınıf/şubelerini
             tek dosyada içerebilir). Okul numarasıyla eşleşen öğrenciler güncellenir, eşleşmeyenler
@@ -56,11 +56,17 @@ const RosterImport = {
             İçe aktarmadan önce ${mode === 'local' ? 'tüm verilerin' : 'bu okulun verilerinin'} yedeğini indir (JSON)
           </label>
         </div>
-        <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center">
-          <button class="btn btn-ghost" onclick="RosterImport.close()">İptal</button>
-          <button class="btn btn-primary" id="roster-confirm-btn" style="display:none" onclick="RosterImport.confirm()">
-            ✅ Onayla ve İçe Aktar
-          </button>
+        <div class="modal-footer" style="flex-direction:column;gap:10px;padding-top:14px;padding-bottom:16px">
+          <div id="roster-footer-msg" role="alert" style="display:none;font-size:13px;font-weight:600"></div>
+          <label id="roster-sube-check-row" style="display:none;gap:8px;align-items:center;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="roster-sube-checked" onchange="RosterImport._setPending()"> Şube harflerini kontrol ettim
+          </label>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <button class="btn btn-ghost" onclick="RosterImport.close()">İptal</button>
+            <button class="btn btn-primary" id="roster-confirm-btn" style="display:none" onclick="RosterImport.confirm()">
+              ✅ Onayla ve İçe Aktar
+            </button>
+          </div>
         </div>
       </div>`;
     document.body.appendChild(overlay);
@@ -95,6 +101,10 @@ const RosterImport = {
     statusEl.innerHTML = `<p class="text-muted">⏳ PDF ayrıştırılıyor...</p>`;
     previewEl.innerHTML = '';
     document.getElementById('roster-confirm-btn').style.display = 'none';
+    document.getElementById('roster-sube-check-row').style.display = 'none';
+    document.getElementById('roster-sube-checked').checked = false;
+    this._footerMsg('');
+    this._parsed = null;
 
     const formData = new FormData();
     formData.append('file', file);
@@ -103,7 +113,10 @@ const RosterImport = {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'PDF ayrıştırılamadı.');
       this._parsed = data;
-      statusEl.innerHTML = `<p style="color:var(--success)">✅ ${data.schoolNameGuess ? `<b>${data.schoolNameGuess}</b> - ` : ''}${data.totalClasses} şube, ${data.totalStudents} öğrenci tespit edildi. Aşağıdan kontrol edip onaylayın.</p>`;
+      statusEl.innerHTML = `<p style="color:var(--success)">✅ ${data.schoolNameGuess ? `<b>${data.schoolNameGuess}</b> - ` : ''}${data.totalClasses} şube, ${data.totalStudents} öğrenci bulundu.
+        <a href="#" style="font-size:12px" onclick="event.preventDefault();document.getElementById('roster-file-input').click()">Başka dosya seç</a></p>`;
+      // Önizleme ve onay düğmesi ilk bakışta görünsün diye yükleme alanı gizlenir
+      document.getElementById('roster-drop-zone').style.display = 'none';
       previewEl.innerHTML = `
         <div class="table-wrapper" style="max-height:280px;overflow:auto;margin-top:8px">
           <table style="width:100%;border-collapse:collapse;font-size:12px">
@@ -115,14 +128,28 @@ const RosterImport = {
         <div style="margin-top:10px;padding:10px;border:1px solid var(--warning);border-radius:8px;font-size:13px">
           ⚠️ Bazı sayfalarda şube adı yazmıyor. Harfler <b>sırayla tahmin edildi</b>; ilk/son öğrenciye bakarak
           kontrol edin, yanlışsa kutudan düzeltin.
-          <label style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer">
-            <input type="checkbox" id="roster-sube-checked"> Şube harflerini kontrol ettim
-          </label>
         </div>` : ''}`;
       document.getElementById('roster-confirm-btn').style.display = '';
+      if (data.classes.some(c => c.subeGuessed)) document.getElementById('roster-sube-check-row').style.display = 'flex';
+      this._setPending();
     } catch (err) {
-      statusEl.innerHTML = `<p style="color:var(--danger)">❌ ${err.message}</p>`;
+      statusEl.innerHTML = `<p style="color:var(--danger)">❌ ${this._esc(err.message)}</p>`;
+      document.getElementById('roster-drop-zone').style.display = '';
     }
+  },
+
+  // Pencerenin sabit alt alanındaki kalıcı mesaj (toast gibi kaybolmaz)
+  _footerMsg(text, color = 'var(--danger)') {
+    const el = document.getElementById('roster-footer-msg');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = color;
+    el.style.display = text ? 'block' : 'none';
+  },
+
+  _setPending() {
+    if (!this._parsed) return;
+    this._footerMsg(`⏳ ${this._parsed.totalStudents} öğrenci henüz kaydedilmedi. Kaydetmek için onaylayın.`, 'var(--warning)');
   },
 
   _esc(text) {
@@ -169,15 +196,14 @@ const RosterImport = {
 
   async confirm() {
     if (!this._parsed) return;
-    const statusEl = document.getElementById('roster-import-status');
     const problem = this._applySubeInputs();
     if (problem) {
-      UI.toast(problem, 'warning');
+      this._footerMsg(`⚠️ ${problem}`);
       return;
     }
     const confirmBtn = document.getElementById('roster-confirm-btn');
     confirmBtn.disabled = true;
-    statusEl.innerHTML = `<p class="text-muted">⏳ İçe aktarılıyor (${this._parsed.totalStudents} öğrenci)...</p>`;
+    this._footerMsg(`⏳ İçe aktarılıyor (${this._parsed.totalStudents} öğrenci)...`, 'var(--text-muted)');
 
     const students = [];
     this._parsed.classes.forEach(c => {
@@ -186,18 +212,18 @@ const RosterImport = {
 
     try {
       if (document.getElementById('roster-backup-first')?.checked) {
-        statusEl.innerHTML = `<p class="text-muted">⏳ Yedek indiriliyor...</p>`;
+        this._footerMsg('⏳ Yedek indiriliyor...', 'var(--text-muted)');
         await this._downloadBackup();
       }
       if (this._mode === 'local') {
-        await this._confirmLocal(students, statusEl);
+        await this._confirmLocal(students);
       } else {
         await this._confirmServer(students);
       }
       this.close();
       if (this._onDone) this._onDone();
     } catch (err) {
-      statusEl.innerHTML = `<p style="color:var(--danger)">❌ ${err.message}</p>`;
+      this._footerMsg(`❌ Kaydedilmedi: ${err.message}`);
       confirmBtn.disabled = false;
     }
   },
@@ -234,7 +260,7 @@ const RosterImport = {
   // Okulun kendi admini için: sunucuya değil, mevcut db.addStudent()
   // (IndexedDB) akışına yazar - böylece Öğrenciler ekranında anında
   // görünür, sonraki normal senkron sunucuya taşır.
-  async _confirmLocal(students, statusEl) {
+  async _confirmLocal(students) {
     let created = 0, updated = 0;
     for (let i = 0; i < students.length; i++) {
       const s = students[i];
@@ -246,7 +272,7 @@ const RosterImport = {
       const after = await db.db.students.count();
       if (after > before) created++; else updated++;
       if (i % 100 === 0) {
-        statusEl.innerHTML = `<p class="text-muted">⏳ İçe aktarılıyor... (${i + 1}/${students.length})</p>`;
+        this._footerMsg(`⏳ İçe aktarılıyor... (${i + 1}/${students.length})`, 'var(--text-muted)');
       }
     }
     UI.toast(`✅ ${created} yeni eklendi, ${updated} güncellendi/eşleşti.`, 'success');
