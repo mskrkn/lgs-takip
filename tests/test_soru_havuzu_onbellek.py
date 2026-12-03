@@ -88,5 +88,35 @@ class SoruHavuzuOnbellekTestleri(unittest.TestCase):
             self.assertEqual(d._init_sheets_service(), "istemci")
 
 
+class BaskiSutunuTestleri(unittest.TestCase):
+    KART = '{"h":"1:x","g":["https://g/a.webp",1120,500],"d":["https://g/b.webp",540,300]}'
+
+    def _servis(self, batch, tek=None):
+        s = mock.MagicMock()
+        v = s.spreadsheets.return_value.values.return_value
+        if isinstance(batch, Exception):
+            v.batchGet.return_value.execute.side_effect = batch
+        else:
+            v.batchGet.return_value.execute.return_value = {"valueRanges": [{"values": b} for b in batch]}
+        v.get.return_value.execute.return_value = {"values": tek or []}
+        return mock.patch.object(d, "_init_sheets_service", return_value=s)
+
+    def test_kart_dogru_satira_baglanir(self):
+        with self._servis([[["soru_id"], ["a"], ["b"]], [["baski"], [], [self.KART]]]):
+            a, b = d._fetch_all_from_sheets()
+        self.assertIsNone(a["baski"])
+        self.assertEqual(b["baski"]["dar"], {"url": "https://g/b.webp", "w": 540, "h": 300})
+
+    def test_sutun_yoksa_havuz_yine_okunur(self):
+        hata = Exception("exceeds grid limits")
+        hata.resp = mock.Mock(status=400)
+        with self._servis(hata, [["soru_id"], ["a"]]):
+            self.assertEqual([x["soru_id"] for x in d._fetch_all_from_sheets()], ["a"])
+
+    def test_bozuk_kart_yok_sayilir(self):
+        for x in (None, "", "{", "[]", '{"g":["javascript:1",1,1]}', '{"g":["https://a",0,1]}', '{"g":null}'):
+            self.assertIsNone(d._parse_baski(x))
+
+
 if __name__ == "__main__":
     unittest.main()
