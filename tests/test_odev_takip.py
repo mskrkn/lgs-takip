@@ -6,6 +6,7 @@
 - çizelge ucu: hücreler, özet, dikkat listesi, başka öğretmenin ödevi görünmez
 - muaf işaretleme ucu
 - kontrol listesi ödevi (Faz 3): oluşturma, toplu işaretleme, çizelge, öğrenci/veli/sınıf özeti
+- Faz 4: veli ödev özeti, karne ödev satırları, kokpit ODEV_UYUM_DUSUK
 """
 import os
 import sqlite3
@@ -434,6 +435,100 @@ class KontrolListesiUclari(unittest.TestCase):
             oz = self.server._student_assignment_summary(db, 202, st)
         self.assertEqual(oz["submitted"], 1)
         self.assertEqual({x["id"]: x["status"] for x in oz["recent"]}[self.aid], "partial")
+
+    # ---- Faz 4: veli özeti, karne, kokpit ödev uyumu
+    def _gecmis_odevler(self):
+        """7-A'ya son günü geçmiş iki kontrol listesi ödevi ekler; temizleyiciyi döner."""
+        c = sqlite3.connect(self.tmp_db)
+        for aid in (951, 952):
+            c.execute("INSERT INTO assignments (id, organization_id, teacher_id, class_name, title, due_date, status, "
+                      "assignment_type, created_at, updated_at) VALUES (?,10,101,'7-A',?, '2026-02-01','active','checklist',"
+                      "'2026-01-20','2026-01-20')", (aid, f"Geçmiş {aid}"))
+        for aid, sid, d in ((951, 201, "yapmadi"), (951, 202, "yapmadi"), (951, 203, "kismi"),
+                            (952, 201, "yapmadi"), (952, 202, "tam"), (952, 203, "yapmadi")):
+            c.execute("INSERT INTO assignment_student_status (assignment_id, student_id, status, updated_by, updated_at) "
+                      "VALUES (?,?,?,101,'2026-02-02')", (aid, sid, d))
+        c.commit()
+        c.close()
+
+        def temizle():
+            c2 = sqlite3.connect(self.tmp_db)
+            c2.execute("DELETE FROM assignment_student_status WHERE assignment_id IN (951, 952)")
+            c2.execute("DELETE FROM assignments WHERE id IN (951, 952)")
+            c2.commit()
+            c2.close()
+        return temizle
+
+    def test_veli_ozet(self):
+        d = self._client(user_id=401, role="parent").get("/api/parent/assignments?ozet=1").get_json()
+        oz = d["ozet"]["201"]
+        # kontrol listesi tam; soru ödevinin süresi sürüyor (bekliyor, orana girmez)
+        self.assertEqual((oz["oran"], oz["tam"], oz["bekliyor"], oz["toplam"]), (100, 1, 1, 2))
+        a = {x["assignmentId"]: x for x in d["odevler"]}[self.aid]
+        self.assertEqual((a["type"], a["note"], a["subject"], a["durum"]), ("checklist", "Hepsi yapılmış", "Matematik", "tam"))
+        # eski istemciler için düz liste
+        self.assertIsInstance(self._client(user_id=401, role="parent").get("/api/parent/assignments").get_json(), list)
+
+    def test_karne_odev_satirlari(self):
+        with self.server.app.app_context():
+            k = self.server._build_karne(self.server.get_db(), 10, 201)
+        self.assertIsNotNone(k)
+        ozet = dict((r[0], r[1]) for r in k["sections"][0]["rows"])
+        self.assertEqual(ozet["Ödev yapma oranı %"], 100)
+        odev = next(s for s in k["sections"] if s["heading"] == "📝 Ödevler")
+        satir = next(r for r in odev["rows"] if r[1] == "Kitap s.40-45")
+        self.assertEqual(satir, ["10.01.2026", "Kitap s.40-45", "Matematik", "Tam", "-", "Hepsi yapılmış"])
+
+    def test_sube_uyumu_ve_kokpit_uyarisi(self):
+        import kokpit
+        import kokpit_hesap as K
+        temizle = self._gecmis_odevler()
+        try:
+            with self.server.app.app_context():
+                db = self.server.get_db()
+                u = odev_takip.sube_uyumlari(db, 10, ["7-A"], "2025-09-01", "2026-08-31")["7-A"]
+                # Ali T,Y,Y · Ayşe K,Y,T · Can (kontrol edilmedi),K,Y -> (2 + 2/2) / 8
+                self.assertEqual((u["odev"], u["sayilan"], u["tam"], u["kismi"], u["yapmadi"], u["oran"]),
+                                 (3, 8, 2, 2, 4, 38))
+                self.assertEqual(u["ogrenciOranlari"], [33, 50, 25])
+                veri = {"kayitli": [{"class_name": "7-A"}]}
+                donem = {"secili": {"bas": "2025-09-01", "bit": "2026-08-31", "etiket": "Tüm dönem"}}
+                ayar = K.ayarlari_birlestir({})
+                # 8 hücre: en az 10 hücre kuralı yüzünden uyarı yok
+                self.assertEqual(kokpit._odev_uyarilari(db, 10, veri, donem, ayar, "tum"), [])
+                eski = K.ODEV_UYARI_EN_AZ_HUCRE
+                K.ODEV_UYARI_EN_AZ_HUCRE = 5
+                try:
+                    uy = kokpit._odev_uyarilari(db, 10, veri, donem, ayar, "tum")
+                    self.assertEqual(len(uy), 1)
+                    self.assertEqual((uy[0]["kod"], uy[0]["hedef"], uy[0]["veri"]["dusukOgrenci"], uy[0]["aksiyon"]["tur"]),
+                                     ("ODEV_UYUM_DUSUK", {"sube": "7-A"}, 3, "ogretmen_bildirim"))
+                    self.assertIn("%38", uy[0]["baslik"])
+                    # eşik ayarı: %30 eşikte şube eşiğin üstünde
+                    self.assertEqual(kokpit._odev_uyarilari(db, 10, veri, donem, K.ayarlari_birlestir({"odevUyumEsigi": 30}), "tum"), [])
+                    # dönem dışı (ödevlerin son günü aralıkta değil)
+                    self.assertEqual(kokpit._odev_uyarilari(db, 10, veri, {"secili": {"bas": "2026-09-01", "bit": "2027-08-31"}}, ayar, "tum"), [])
+                finally:
+                    K.ODEV_UYARI_EN_AZ_HUCRE = eski
+        finally:
+            temizle()
+
+
+class KokpitOdevUyarisiKurali(unittest.TestCase):
+    def test_kural(self):
+        import kokpit_hesap as K
+        ayar = K.ayarlari_birlestir({})
+        temel = {"oran": 45, "odev": 4, "sayilan": 60, "tam": 20, "kismi": 14, "yapmadi": 26,
+                 "ogrenciOranlari": [10, 50, 70, None]}
+        uy = K.odev_uyarilari({"8-B": temel, "8-A": dict(temel, oran=75), "8-C": dict(temel, odev=1)}, ayar, "2026-12", "Aralık")
+        self.assertEqual([u["hedef"]["sube"] for u in uy], ["8-B"])
+        self.assertEqual(uy[0]["anahtar"], "ODEV_UYUM_DUSUK:8-B:2026-12")
+        self.assertEqual(uy[0]["veri"]["dusukOgrenci"], 2)
+        self.assertTrue(uy[0]["detay"].startswith("Aralık: 4 ödevde"))
+        # sıralama: deneme uyarılarından sonra, katılımdan önce
+        sirali = K.uyari_sirala([{"kod": "KATILIM_DUSUK", "etki": 50}, uy[0], {"kod": "SUBE_ACIK", "etki": 1}])
+        self.assertEqual([u["kod"] for u in sirali], ["SUBE_ACIK", "ODEV_UYUM_DUSUK", "KATILIM_DUSUK"])
+        self.assertIn("odevUyumEsigi", K.VARSAYILAN_AYARLAR)
 
 
 if __name__ == "__main__":

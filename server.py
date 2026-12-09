@@ -7041,6 +7041,14 @@ def _karne_general_sections(db, student_id, general, subj):
     return out
 
 
+def _tr_tarih(iso):
+    """'2026-12-09' -> '09.12.2026' (boşsa '-')."""
+    if not iso:
+        return "-"
+    s = str(iso)[:10]
+    return f"{s[8:10]}.{s[5:7]}.{s[:4]}" if len(s) == 10 and s[4] == "-" else s
+
+
 def _build_karne(db, org_id, student_id):
     """Öğrenci Karnesi: TEK belgede Genel Denemeler (ortalama/trend özeti) ve
     Kazanım Testleri (liste + kazanım gelişimi) - ikisi ayrı bölümlerdir,
@@ -7073,10 +7081,33 @@ def _build_karne(db, org_id, student_id):
         ["Kazanım testi sayısı", len(kazanim_rows)],
         ["Kazanım testleri ortalama başarı %", kazanim_avg if kazanim_avg is not None else "-"],
     ]
+    st_row = db.execute("SELECT id, organization_id, class_name FROM students WHERE id = ?", (student_id,)).fetchone()
+    odevler, odev_ozet = _ogrenci_odevleri(db, st_row)
+    if odev_ozet:
+        summary.append(["Ödev yapma oranı %", odev_ozet["oran"] if odev_ozet["oran"] is not None else "-"])
+        summary.append(["Ödevler (tam / kısmi / yapmadı)",
+                        f"{odev_ozet['tam']} / {odev_ozet['kismi']} / {odev_ozet['yapmadi']}"
+                        + (f" · {odev_ozet['gec']} geç" if odev_ozet["gec"] else "")])
     sections = [
         {"heading": "Özet", "columns": ["Gösterge", "Değer"], "rows": summary},
     ]
     sections += _karne_general_sections(db, student_id, general, subj)
+    if odevler:
+        ad = {"tam": "Tam", "kismi": "Kısmi", "yapmadi": "Yapmadı", "muaf": "Muaf", "bekliyor": "Bekliyor"}
+
+        def odev_durum(o):
+            if o["type"] == odev_takip.KONTROL_TURU and o["durum"] == "bekliyor":
+                return "Kontrol edilmedi"
+            if o["durum"] == "kismi" and o["soru"]:
+                return f"Kısmi ({o['cevaplanan']}/{o['soru']})"
+            return ad.get(o["durum"], o["durum"]) + (" (geç)" if o["gec"] else "")
+
+        sections.append({
+            "heading": "📝 Ödevler",
+            "columns": ["Son tarih", "Ödev", "Ders", "Durum", "Başarı %", "Öğretmen notu"],
+            "rows": [[_tr_tarih(o["sonGun"]), o["title"], o["ders"] or "-", odev_durum(o),
+                      o["basari"] if o["basari"] is not None else "-", o["not"] or ""] for o in odevler[:40]],
+        })
     sections += [
         {"heading": "🎯 Kazanım Testleri",
          "columns": ["Tarih", "Test", "Ders", "Kazanım", "D/Y/B", "Net", "Başarı %", "Sınıf Ort. %"],
@@ -7097,7 +7128,9 @@ def _build_karne(db, org_id, student_id):
         "subtitle": f"{student['firstName']} {student['lastName']} · No {student['schoolNumber'] or '-'} · {student['className'] or '-'}",
         "sections": sections,
         "notes": ["Genel Denemeler tablosunda ders hücreleri: net (doğru/yanlış). Sıralar: sınıf içinde ve okulda aynı kademe (ör. tüm 8. sınıflar) içinde.",
-                  "Genel Deneme ve Kazanım Testi netleri farklı ölçeklerdedir; bu yüzden ayrı bölümlerde ve birleştirilmeden gösterilir."],
+                  "Genel Deneme ve Kazanım Testi netleri farklı ölçeklerdedir; bu yüzden ayrı bölümlerde ve birleştirilmeden gösterilir."]
+        + (["Ödev yapma oranı: tam ödev 1, kısmi ödev yarım sayılır; muaf ve süresi dolmamış ödevler orana katılmaz."]
+           if odev_ozet else []),
     }
 
 
@@ -12859,30 +12892,68 @@ def api_parent_list_assignments():
         f"SELECT id, first_name, last_name, organization_id, class_name FROM students WHERE id IN ({placeholders})",
         tuple(allowed_ids),
     ).fetchall()
-    out = []
+    out, ozetler = [], {}
     for child in children:
-        if not child["class_name"]:
-            continue
-        rows = db.execute(
-            "SELECT * FROM assignments WHERE organization_id = ? AND class_name = ? AND status = 'active' "
-            "ORDER BY created_at DESC",
-            (child["organization_id"], child["class_name"]),
-        ).fetchall()
         # Soru sayısı öğrencinin KENDİ setinden (akıllı modda paylaşımlı +
         # kendine özel); eskiden ödevin bütün soruları sayılıyordu ve akıllı
         # ödevi tam yapan öğrenci velisine "Bekliyor" görünüyordu.
-        durumlar = odev_takip.toplu_durumlar(db, rows, [child["id"]])
-        for a in rows:
-            d = durumlar[(a["id"], child["id"])]
+        liste, ozet = _ogrenci_odevleri(db, child)
+        if ozet:
+            ozetler[str(child["id"])] = ozet
+        for o in liste:
             out.append({
-                "assignmentId": a["id"], "title": a["title"], "dueDate": a["due_date"],
+                "assignmentId": o["id"], "title": o["title"], "dueDate": o["dueDate"],
                 "studentId": child["id"],
                 "studentName": f'{child["first_name"]} {child["last_name"]}'.strip(),
-                "totalQuestions": d["soru"], "answered": d["cevaplanan"],
-                "durum": d["durum"], "gec": d["gec"],
-                "completed": d["durum"] == "tam",
+                "totalQuestions": o["soru"], "answered": o["cevaplanan"],
+                "durum": o["durum"], "gec": o["gec"], "type": o["type"], "subject": o["ders"],
+                "accuracy": o["basari"], "note": o["not"], "sonGun": o["sonGun"],
+                "completed": o["durum"] == "tam",
             })
+    # ?ozet=1: veli paneli öğrenci başına ödev yapma oranını da ister (eski
+    # istemciler düz liste bekler).
+    if request.args.get("ozet") == "1":
+        return jsonify({"odevler": out, "ozet": ozetler})
     return jsonify(out)
+
+
+def _ogrenci_odevleri(db, st, bugun=None):
+    """Öğrencinin sınıfındaki aktif ödevler, Ödev Takip kuralıyla (odev_takip.py).
+    Veli paneli ve karne ortak kullanır. st: id, organization_id, class_name.
+    Dönüş: (liste [son tarihi en yeni önde], özet | None)."""
+    if not st or not st["class_name"]:
+        return [], None
+    rows = db.execute(
+        "SELECT * FROM assignments WHERE organization_id = ? AND class_name = ? AND status = 'active' "
+        "ORDER BY created_at DESC, id DESC",
+        (st["organization_id"], st["class_name"]),
+    ).fetchall()
+    if not rows:
+        return [], None
+    durumlar = odev_takip.toplu_durumlar(db, rows, [st["id"]], bugun=bugun)
+    dersler = _odev_dersleri(db, rows)
+    liste = []
+    for a in rows:
+        d = durumlar[(a["id"], st["id"])]
+        son = odev_takip.son_gun(a["due_date"], a["created_at"])
+        liste.append({
+            "id": a["id"], "title": a["title"], "dueDate": a["due_date"],
+            "sonGun": son.isoformat() if son else None,
+            "type": odev_takip.tur(a), "ders": dersler.get(a["id"]),
+            "durum": d["durum"], "gec": d["gec"], "cevaplanan": d["cevaplanan"], "soru": d["soru"],
+            "basari": d["basari"], "not": d.get("not"),
+        })
+    liste.sort(key=lambda o: (o["sonGun"] or "", o["id"]), reverse=True)
+    say = collections.Counter(o["durum"] for o in liste)
+    basarilar = [o["basari"] for o in liste if o["basari"] is not None]
+    ozet = {
+        "oran": odev_takip.oran([o["durum"] for o in liste]),
+        "toplam": len(liste), "tam": say["tam"], "kismi": say["kismi"], "yapmadi": say["yapmadi"],
+        "bekliyor": say["bekliyor"], "muaf": say["muaf"],
+        "gec": sum(1 for o in liste if o["gec"]),
+        "basari": round(sum(basarilar) / len(basarilar)) if basarilar else None,
+    }
+    return liste, ozet
 
 
 # ============================================================

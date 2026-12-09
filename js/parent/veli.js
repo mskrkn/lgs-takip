@@ -1,6 +1,8 @@
     let children = [];
     let activeChildId = null;
     let allAssignments = [];
+    let assignmentSummaries = {};
+    let assignmentsShowAll = false;
     let activeExamTab = 'GENERAL'; // 'GENERAL' | 'MASTERY' - bkz. renderExamResultsList
     let lastExamResults = [];
     let lastMasteryTrend = [];
@@ -430,11 +432,50 @@
         renderChildTabs();
       }
       try {
-        allAssignments = await fetch('/api/parent/assignments').then(r => r.json());
+        const od = await fetch('/api/parent/assignments?ozet=1').then(r => r.json());
+        allAssignments = Array.isArray(od) ? od : (od.odevler || []);
+        assignmentSummaries = (od && od.ozet) || {};
       } catch (e) {
         allAssignments = [];
+        assignmentSummaries = {};
       }
       await loadChild(children[0].id);
+    }
+
+    // Ödev durumu Ödev Takip ile aynı kuraldan gelir (sunucu: odev_takip.py).
+    const VELI_ODEV_DURUM = {
+      tam: ['is-tam', '✓', 'Yaptı'],
+      kismi: ['is-kismi', '◐', 'Eksik yaptı'],
+      yapmadi: ['is-yapmadi', '✗', 'Yapmadı'],
+      muaf: ['is-muaf', '–', 'Muaf'],
+      bekliyor: ['is-bekliyor', '⏳', 'Süresi devam ediyor'],
+    };
+
+    function veliTarih(iso) {
+      if (!iso) return '';
+      const s = String(iso).slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : s;
+    }
+
+    function veliOdevSatiri(a) {
+      let [cls, simge, ad] = VELI_ODEV_DURUM[a.durum] || VELI_ODEV_DURUM.bekliyor;
+      const kontrol = a.type === 'checklist';
+      if (kontrol && a.durum === 'bekliyor') ad = 'Öğretmen kontrol edecek';
+      const ayrinti = [];
+      if (a.subject) ayrinti.push(escapeHtml(a.subject));
+      const son = a.dueDate || a.sonGun;
+      if (son) ayrinti.push(`${a.dueDate ? 'Son tarih' : 'Değerlendirme'}: ${escapeHtml(veliTarih(son))}`);
+      if (!kontrol && a.totalQuestions) ayrinti.push(`${a.answered}/${a.totalQuestions} soru`);
+      if (a.accuracy != null) ayrinti.push(`başarı %${a.accuracy}`);
+      return `
+        <div class="veli-odev">
+          <div class="veli-odev-ad">
+            <b>${escapeHtml(a.title)}</b>
+            ${ayrinti.length ? `<div class="text-muted veli-odev-alt">${ayrinti.join(' · ')}</div>` : ''}
+            ${a.note ? `<div class="veli-odev-not">✎ Öğretmen notu: ${escapeHtml(a.note)}</div>` : ''}
+          </div>
+          <span class="veli-odev-durum ${cls}"><span aria-hidden="true">${simge}</span> ${ad}${a.gec ? ' · ⏰ geç' : ''}</span>
+        </div>`;
     }
 
     function renderAssignmentsSummary(studentId) {
@@ -445,15 +486,28 @@
         el.innerHTML = '<p class="text-muted">Şu an aktif bir ödev yok.</p>';
         return;
       }
-      el.innerHTML = mine.map(a => `
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--bg-glass-border);font-size:13px">
-          <div>
-            <b>${escapeHtml(a.title)}</b>
-            ${a.dueDate ? `<div class="text-muted" style="font-size:12px">Son tarih: ${escapeHtml(a.dueDate)}</div>` : ''}
+      const oz = assignmentSummaries[String(studentId)];
+      const ust = oz ? `
+        <div class="veli-odev-ozet">
+          <div class="veli-odev-oran">
+            <div class="text-muted" style="font-size:12px">Ödev yapma oranı</div>
+            <div class="veli-odev-oran-deger">${oz.oran == null ? '–' : '%' + oz.oran}</div>
           </div>
-          <span style="color:${a.completed ? '#4ade80' : '#facc15'}">${a.completed ? '✅ Tamamlandı' : '⏳ Bekliyor'}</span>
+          <div class="veli-odev-sayilar">
+            <span class="veli-odev-durum is-tam">✓ ${oz.tam} yaptı</span>
+            <span class="veli-odev-durum is-kismi">◐ ${oz.kismi} eksik</span>
+            <span class="veli-odev-durum is-yapmadi">✗ ${oz.yapmadi} yapmadı</span>
+            ${oz.gec ? `<span class="veli-odev-durum is-bekliyor">⏰ ${oz.gec} geç</span>` : ''}
+            ${oz.bekliyor ? `<span class="veli-odev-durum is-bekliyor">⏳ ${oz.bekliyor} devam ediyor</span>` : ''}
+          </div>
         </div>
-      `).join('');
+        <p class="text-muted" style="font-size:11.5px;margin:6px 0 4px">Eksik yapılan ödev yarım sayılır; süresi dolmamış ve muaf ödevler orana katılmaz.${oz.basari != null ? ` Cevaplanan sorularda ortalama başarı %${oz.basari}.` : ''}</p>` : '';
+      const LIMIT = 8;
+      const gosterilen = assignmentsShowAll ? mine : mine.slice(0, LIMIT);
+      el.innerHTML = ust + gosterilen.map(veliOdevSatiri).join('')
+        + (mine.length > LIMIT ? `<button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px" id="veli-odev-hepsi">${assignmentsShowAll ? 'Daha az göster' : `Tüm ödevleri göster (${mine.length})`}</button>` : '');
+      const btn = document.getElementById('veli-odev-hepsi');
+      if (btn) btn.addEventListener('click', () => { assignmentsShowAll = !assignmentsShowAll; renderAssignmentsSummary(studentId); });
     }
 
     function renderChildTabs() {
