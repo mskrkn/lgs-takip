@@ -178,17 +178,20 @@
 
   function hucreHtml(c, si, ai) {
     const d = DURUM[c.d];
+    const kontrol = data.assignments[ai].type === 'checklist';
     // Tam: o ödevdeki başarı; kısmi: kaç sorunun cevaplandığı (başarı ipucunda).
-    const metin = c.d === 'T' ? (c.b == null ? d.simge : `%${c.b}`) : c.d === 'K' ? `${c.c}/${c.s}` : d.simge;
-    const ipucu = `${d.ad}${c.g ? ' · geç teslim' : ''}${c.s ? ` · ${c.c}/${c.s} soru` : ''}${c.b != null ? ` · başarı %${c.b}` : ''}`;
+    // Kontrol listesinde soru/başarı yok: yalnız simge.
+    const metin = kontrol ? d.simge : c.d === 'T' ? (c.b == null ? d.simge : `%${c.b}`) : c.d === 'K' ? `${c.c}/${c.s}` : d.simge;
+    const ad = kontrol && c.d === 'B' ? 'Kontrol edilmedi' : d.ad;
+    const ipucu = `${ad}${c.g ? ' · geç teslim' : ''}${c.s ? ` · ${c.c}/${c.s} soru` : ''}${c.b != null ? ` · başarı %${c.b}` : ''}${c.n ? ` · not: ${c.n}` : ''}`;
     return `<td class="ot-hucre ${d.cls}${c.g ? ' is-gec' : ''}" data-ot-hucre="${si}:${ai}" title="${esc(ipucu)}" tabindex="0">
-      <span class="ot-simge" aria-hidden="true">${c.d === 'T' || c.d === 'K' ? d.simge : ''}</span>${esc(metin)}${c.g ? '<span class="ot-gec" aria-label="geç">⏰</span>' : ''}</td>`;
+      <span class="ot-simge" aria-hidden="true">${!kontrol && (c.d === 'T' || c.d === 'K') ? d.simge : ''}</span>${esc(metin)}${c.g ? '<span class="ot-gec" aria-label="geç">⏰</span>' : ''}${c.n ? '<span class="ot-gec" aria-label="not var">✎</span>' : ''}</td>`;
   }
 
   function cizelgeHtml() {
     const A = data.assignments;
     const S = data.students;
-    const tipAd = { manual: 'Manuel', auto: 'Otomatik', smart: 'Akıllı' };
+    const tipAd = { manual: 'Manuel', auto: 'Otomatik', smart: 'Akıllı', checklist: 'Kontrol listesi' };
     return `
       <div class="card ot-cizelge-kart">
         <div class="card-header ot-head">
@@ -205,7 +208,7 @@
             <thead><tr>
               <th class="ot-yapis ot-no">No</th><th class="ot-yapis ot-ad">Öğrenci</th>
               ${A.map(a => `<th class="ot-odev-bas" title="${esc(a.title)}${a.subject ? ' · ' + esc(a.subject) : ''} · ${esc(tipAd[a.type] || '')}${a.dueDate ? ' · son tarih ' + esc(trTarih(a.dueDate)) : ''}">
-                <div class="ot-odev-ad">${esc(a.title)}</div><div class="ot-odev-tarih">${esc(trTarih(a.dueDate || a.createdAt))}${a.acik ? ' · açık' : ''}</div></th>`).join('')}
+                <div class="ot-odev-ad">${a.type === 'checklist' ? '✅ ' : ''}${esc(a.title)}</div><div class="ot-odev-tarih">${esc(trTarih(a.dueDate || a.createdAt))}${a.acik ? ' · açık' : ''}</div>${a.kontrolBekleyen ? `<div class="ot-kontrol-bekliyor" title="Son tarihi geçti, ${a.kontrolBekleyen} öğrenci henüz işaretlenmedi">${a.kontrolBekleyen} kontrol bekliyor</div>` : ''}</th>`).join('')}
               <th class="ot-ozet-bas">Yapma</th><th class="ot-ozet-bas">Başarı</th>
             </tr></thead>
             <tbody>
@@ -257,13 +260,21 @@
     const m = document.createElement('div');
     m.id = 'ot-menu';
     m.className = 'ot-menu';
+    const kontrol = a.type === 'checklist';
+    const isaret = { T: 'tam', K: 'kismi', Y: 'yapmadi', M: 'muaf' }[c.d] || null;
+    const durumAd = kontrol && c.d === 'B' ? 'Kontrol edilmedi' : DURUM[c.d].ad;
     m.innerHTML = `
       <div class="ot-menu-bas"><b>${esc(s.name)}</b><br><span class="text-muted">${esc(a.title)}</span></div>
-      <div class="ot-menu-durum">${DURUM[c.d].simge} ${DURUM[c.d].ad}${c.g ? ' · ⏰ geç' : ''}${c.s ? ` · ${c.c}/${c.s} soru` : ''}</div>
-      <button type="button" data-ot-sonuc="${a.id}">📊 Ödevin sonuçlarını aç</button>
-      ${c.d === 'M'
-        ? `<button type="button" data-ot-muaf="${a.id}:${s.id}:0">↩️ Muafı kaldır</button>`
-        : `<button type="button" data-ot-muaf="${a.id}:${s.id}:1">➖ Bu ödevden muaf tut</button>`}`;
+      <div class="ot-menu-durum">${DURUM[c.d].simge} ${durumAd}${c.g ? ' · ⏰ geç' : ''}${c.s ? ` · ${c.c}/${c.s} soru` : ''}${c.n ? `<br>✎ ${esc(c.n)}` : ''}</div>
+      ${kontrol
+        ? `${[['tam', '✓ Tam'], ['kismi', '◐ Kısmi'], ['yapmadi', '✗ Yapmadı'], ['muaf', '– Muaf']].filter(([v]) => v !== isaret)
+          .map(([v, l]) => `<button type="button" data-ot-isaret="${a.id}:${s.id}:${v}">${l} olarak işaretle</button>`).join('')}
+           ${isaret ? `<button type="button" data-ot-isaret="${a.id}:${s.id}:">↩️ İşareti kaldır</button>` : ''}
+           <button type="button" data-ot-sonuc="${a.id}">✅ Kontrol listesini aç</button>`
+        : `<button type="button" data-ot-sonuc="${a.id}">📊 Ödevin sonuçlarını aç</button>
+           ${c.d === 'M'
+          ? `<button type="button" data-ot-muaf="${a.id}:${s.id}:0">↩️ Muafı kaldır</button>`
+          : `<button type="button" data-ot-muaf="${a.id}:${s.id}:1">➖ Bu ödevden muaf tut</button>`}`}`;
     document.body.appendChild(m);
     const r = td.getBoundingClientRect();
     const w = m.offsetWidth;
@@ -272,11 +283,18 @@
   }
 
   async function muafAyarla(aid, sid, muaf, btn) {
+    return isaretle(aid, sid, muaf ? 'muaf' : null, btn);
+  }
+  // Kontrol listesinde notu korumak için mevcut not da gönderilir.
+  async function isaretle(aid, sid, status, btn) {
     btn.disabled = true;
+    const si = data.students.findIndex(s => s.id === sid);
+    const ai = data.assignments.findIndex(a => a.id === aid);
+    const notu = si >= 0 && ai >= 0 ? (data.students[si].cells[ai].n || '') : '';
     try {
       const res = await fetch(`/api/teacher/assignments/${aid}/student-status`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentId: sid, status: muaf ? 'muaf' : null }),
+        body: JSON.stringify({ studentId: sid, status, note: notu }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Kaydedilemedi.');
@@ -308,8 +326,9 @@
   function tabloSatirlari() {
     const A = data.assignments;
     const kol = ['No', 'Öğrenci', ...A.map(a => `${a.title} (${trTarih(a.dueDate || a.createdAt)})`), 'Ödev yapma', 'Başarı'];
-    const hucre = (c) => {
+    const hucre = (c, ai) => {
       const d = DURUM[c.d];
+      if (A[ai].type === 'checklist') return c.d === 'B' ? 'Kontrol edilmedi' : `${d.ad}${c.n ? ' (' + c.n + ')' : ''}`;
       const b = c.d === 'T' && c.b != null ? ` %${c.b}` : c.d === 'K' ? ` ${c.c}/${c.s}` : '';
       return `${d.ad}${b}${c.g ? ' (geç)' : ''}`;
     };
@@ -424,6 +443,11 @@
     if (b && b.dataset.otMuaf) {
       const [aid, sid, on] = b.dataset.otMuaf.split(':').map(Number);
       muafAyarla(aid, sid, on === 1, b);
+      return;
+    }
+    if (b && 'otIsaret' in b.dataset) {
+      const [aid, sid, v] = b.dataset.otIsaret.split(':');
+      isaretle(Number(aid), Number(sid), v || null, b);
       return;
     }
     if (!e.target.closest('#ot-menu')) menuKapat();
