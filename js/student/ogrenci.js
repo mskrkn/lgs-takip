@@ -948,10 +948,21 @@
               <b>${escapeHtml(a.title)}</b>
               ${a.dueDate ? `<div class="text-muted" style="font-size:12px">Son tarih: ${escapeHtml(a.dueDate)}</div>` : ''}
             </div>
-            <span style="color:${a.completed ? '#4ade80' : '#facc15'}">${a.completed ? '✅ Tamamlandı' : '⏳ Bekliyor'}</span>
+            ${a.type === 'checklist' ? kontrolEtiketi(a.durum) : `<span style="color:${a.completed ? '#4ade80' : '#facc15'}">${a.completed ? '✅ Tamamlandı' : '⏳ Bekliyor'}</span>`}
           </div>
         </div>
       `).join('');
+    }
+
+    // Kontrol listesi ödevi (kitap, defter, proje...): öğrenci cevap girmez,
+    // öğretmen işaretler. Durum: tam / kismi / yapmadi / muaf / bekliyor.
+    function kontrolEtiketi(durum) {
+      const m = {
+        tam: ['#4ade80', '✅ Yapıldı'], kismi: ['#facc15', '◐ Eksik yapıldı'], yapmadi: ['#fb7185', '✗ Yapılmadı'],
+        muaf: ['var(--text-muted)', '– Muaf'], bekliyor: ['var(--text-muted)', '📝 Öğretmenin kontrol edecek'],
+      };
+      const [renk, metin] = m[durum] || m.bekliyor;
+      return `<span style="color:${renk}">${metin}</span>`;
     }
 
     async function openAssignment(id) {
@@ -961,6 +972,19 @@
       const res = await fetch(`/api/student/assignments/${id}`);
       const data = await res.json();
       if (!res.ok) { card.innerHTML = `<div class="ep-card" style="margin-top:10px"><p class="text-muted">❌ ${data.error}</p></div>`; return; }
+      if (data.type === 'checklist') {
+        const k = data.kontrol || { durum: 'bekliyor' };
+        card.innerHTML = `
+        <div class="ep-card" style="margin-top:10px">
+          <div class="ep-section-hd"><div class="ep-section-title"><div class="ep-section-icon">📋</div> ${escapeHtml(data.title)}</div></div>
+          ${data.description ? `<p style="white-space:pre-line">${escapeHtml(data.description)}</p>` : ''}
+          ${data.dueDate ? `<p class="text-muted" style="font-size:13px">Son tarih: ${escapeHtml(data.dueDate)}</p>` : ''}
+          <p style="margin-top:10px;font-size:13px" class="text-muted">Bu ödevi defterinde / kitabında yapıyorsun; ekrandan cevap gönderilmez. Öğretmenin kontrol edip işaretler.</p>
+          <div style="margin-top:8px;font-weight:600">Durum: ${kontrolEtiketi(k.durum)}</div>
+          ${k.not ? `<div style="margin-top:6px;font-size:13px">✎ Öğretmenin notu: ${escapeHtml(k.not)}</div>` : ''}
+        </div>`;
+        return;
+      }
 
       // kaynak: "native_db" | "drive_havuzu" (bkz. edupusula-drive-entegrasyon-
       // prompt.md bölüm 5/6) - imageUrl backend'de zaten dogru uca (native

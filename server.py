@@ -9878,7 +9878,7 @@ def _student_assignment_summary(db, student_id, st):
     if not st or not st["class_name"]:
         return bos
     active = db.execute(
-        "SELECT a.id, a.title, a.due_date, a.created_at FROM assignments a "
+        "SELECT a.id, a.title, a.due_date, a.created_at, a.assignment_type FROM assignments a "
         "WHERE a.organization_id = ? AND a.class_name = ? AND a.status = 'active' "
         "ORDER BY a.created_at DESC, a.id DESC",
         (st["organization_id"], st["class_name"]),
@@ -9895,8 +9895,9 @@ def _student_assignment_summary(db, student_id, st):
             continue
         total += 1
         liste.append(d["durum"])
-        if d["cevaplanan"]:
+        if d["durum"] in ("tam", "kismi"):
             submitted_cnt += 1
+        if d["basari"] is not None:
             accs.append(d["basari"])
         if len(recent) < 5:
             recent.append({
@@ -10419,21 +10420,18 @@ def api_teacher_homeroom_overview():
             (org_id, cls_name),
         ).fetchall()
     }
-    active_assignments = [
-        r["id"] for r in db.execute(
-            "SELECT id FROM assignments WHERE organization_id = ? AND class_name = ? AND status = 'active'",
-            (org_id, cls_name),
-        ).fetchall()
-    ]
-    sub_counts = {}
-    if active_assignments:
-        ph = ",".join("?" * len(active_assignments))
-        for r in db.execute(
-            f"SELECT student_id, COUNT(DISTINCT assignment_id) cnt FROM assignment_submissions "
-            f"WHERE assignment_id IN ({ph}) GROUP BY student_id",
-            tuple(active_assignments),
-        ).fetchall():
-            sub_counts[r["student_id"]] = r["cnt"]
+    active_rows = db.execute(
+        "SELECT id, due_date, created_at, assignment_type FROM assignments "
+        "WHERE organization_id = ? AND class_name = ? AND status = 'active'",
+        (org_id, cls_name),
+    ).fetchall()
+    active_assignments = [r["id"] for r in active_rows]
+    # "Yaptığı ödev" = tam ya da kısmi (Ödev Takip ile aynı kural; kontrol
+    # listesi ödevlerinde öğretmenin işareti).
+    sub_counts = collections.Counter(
+        sid for (_aid, sid), d in odev_takip.toplu_durumlar(db, active_rows, [s["id"] for s in students]).items()
+        if d["durum"] in ("tam", "kismi")
+    )
     _ensure_teacher_notes_table(db)
     note_counts = {
         r["student_id"]: r["cnt"]
@@ -11426,7 +11424,7 @@ def api_teacher_create_assignment():
 
     data = request.get_json(silent=True) or {}
     mode = (data.get("mode") or "manual").strip().lower()
-    if mode not in ("manual", "auto", "smart"):
+    if mode not in ("manual", "auto", "smart", odev_takip.KONTROL_TURU):
         return jsonify({"error": "Geçersiz ödev modu."}), 400
     class_name = (data.get("className") or "").strip()
     title = (data.get("title") or "").strip()
@@ -11438,12 +11436,21 @@ def api_teacher_create_assignment():
     if not _teacher_can_use_class(class_name):
         return jsonify({"error": "Bu sınıfa ödev verme yetkiniz yok."}), 403
 
-    assignments_to_insert, err = _build_assignment_sets(db, org_id, data, mode, class_name)
-    if err:
-        return err
-    # Tarif ödevle saklanır: sonuç ekranı ve "aynı tarifle yeni ödev" için.
+    # Kontrol listesi (Ödev Takip Faz 3): soru yok - kitap/defter/proje gibi
+    # ödevler; öğretmen öğrenci bazında tam/kısmi/yapmadı/muaf işaretler
+    # (POST .../checks). Ders yalnızca Ödev Takip ders filtresi için saklanır.
     recipe_json = None
-    if isinstance(data.get("recipe"), dict):
+    if mode == odev_takip.KONTROL_TURU:
+        assignments_to_insert = []
+        ders = str(data.get("subjectName") or "").strip()[:80]
+        if ders:
+            recipe_json = json.dumps({"subjectName": ders}, ensure_ascii=False)
+    else:
+        assignments_to_insert, err = _build_assignment_sets(db, org_id, data, mode, class_name)
+        if err:
+            return err
+    # Tarif ödevle saklanır: sonuç ekranı ve "aynı tarifle yeni ödev" için.
+    if mode != odev_takip.KONTROL_TURU and isinstance(data.get("recipe"), dict):
         recipe, _msg = _parse_recipe(data["recipe"])
         if recipe:
             recipe_json = json.dumps(recipe, ensure_ascii=False)
@@ -11510,16 +11517,25 @@ def api_teacher_list_assignments():
             total_questions = db.execute(
                 "SELECT COUNT(*) c FROM assignment_questions WHERE assignment_id = ?", (a["id"],)
             ).fetchone()["c"]
-        submitted_students = db.execute(
-            "SELECT COUNT(DISTINCT student_id) c FROM assignment_submissions WHERE assignment_id = ?", (a["id"],)
-        ).fetchone()["c"]
+        if a["assignment_type"] == odev_takip.KONTROL_TURU:
+            # Kontrol listesi: "tamamlanma" = öğretmenin işaretlediği öğrenci sayısı.
+            total_questions = 0
+            submitted_students = db.execute(
+                "SELECT COUNT(*) c FROM assignment_student_status WHERE assignment_id = ?", (a["id"],)
+            ).fetchone()["c"]
+        else:
+            submitted_students = db.execute(
+                "SELECT COUNT(DISTINCT student_id) c FROM assignment_submissions WHERE assignment_id = ?", (a["id"],)
+            ).fetchone()["c"]
         out.append({
             "id": a["id"], "className": a["class_name"], "title": a["title"],
             "description": a["description"], "dueDate": a["due_date"], "status": a["status"],
             "createdAt": a["created_at"], "totalStudents": total_students,
             "totalQuestions": total_questions, "submittedStudents": submitted_students,
             "assignmentType": a["assignment_type"],
-            "recipe": json.loads(a["recipe_json"]) if a["recipe_json"] else None,
+            "recipe": (json.loads(a["recipe_json"]) if a["recipe_json"] else None)
+            if a["assignment_type"] != odev_takip.KONTROL_TURU else None,
+            "subjectName": ((json.loads(a["recipe_json"]) or {}).get("subjectName") if a["recipe_json"] else None),
         })
     return jsonify(out)
 
@@ -11613,13 +11629,19 @@ def api_teacher_assignment_results(assignment_id):
             "correctCount": correct_count, "totalQuestions": len(questions), "answers": answers,
         })
 
+    checks = {}
+    for r in db.execute(
+        "SELECT student_id, status, note FROM assignment_student_status WHERE assignment_id = ?", (assignment_id,),
+    ).fetchall():
+        checks[str(r["student_id"])] = {"status": r["status"], "note": r["note"] or ""}
     return jsonify({
         "assignment": {
             "id": assignment["id"], "title": assignment["title"], "className": assignment["class_name"],
             "description": assignment["description"], "dueDate": assignment["due_date"],
-            "status": assignment["status"],
+            "status": assignment["status"], "type": assignment["assignment_type"] or "manual",
         },
         "students": student_results,
+        "checks": checks,
     })
 
 
@@ -11968,13 +11990,15 @@ def api_teacher_assignment_tracking():
     def _ozet(liste):
         say = collections.Counter(d["durum"] for d in liste)
         teslim = [d for d in liste if d["durum"] in ("tam", "kismi")]
+        # Kontrol listesinde teslim zamanı bilinmez: zamanında oranına katılmaz.
+        zamanli = [d for d in teslim if not d.get("kontrol")]
         cevap = sum(d["cevaplanan"] for d in teslim)
         return {
             "oran": odev_takip.oran([d["durum"] for d in liste]),
             "tam": say["tam"], "kismi": say["kismi"], "yapmadi": say["yapmadi"],
             "bekliyor": say["bekliyor"], "muaf": say["muaf"],
-            "gec": sum(1 for d in teslim if d["gec"]),
-            "zamaninda": round(100 * sum(1 for d in teslim if not d["gec"]) / len(teslim)) if teslim else None,
+            "gec": sum(1 for d in zamanli if d["gec"]),
+            "zamaninda": round(100 * sum(1 for d in zamanli if not d["gec"]) / len(zamanli)) if zamanli else None,
             "basari": round(100 * sum(d["dogru"] for d in teslim) / cevap) if cevap else None,
         }
 
@@ -11986,6 +12010,9 @@ def api_teacher_assignment_tracking():
             "id": a["id"], "title": a["title"], "dueDate": a["due_date"], "createdAt": a["created_at"],
             "type": a["assignment_type"] or "manual", "subject": ders.get(a["id"]),
             "acik": bool(son and bugun <= son), **_ozet(liste),
+            # kontrol listesi: son tarihi geçmiş ama öğretmenin henüz işaretlemediği öğrenci sayısı
+            "kontrolBekleyen": sum(1 for d in liste if d["durum"] == "bekliyor")
+            if a["assignment_type"] == odev_takip.KONTROL_TURU and son and bugun > son else 0,
         })
 
     ogr_out, dikkat = [], []
@@ -11999,7 +12026,7 @@ def api_teacher_assignment_tracking():
             "id": s["id"], "name": ad, "no": s["school_number"], **oz,
             "son3": son3,
             "cells": [{"d": kisa[d["durum"]], "g": 1 if d["gec"] else 0, "b": d["basari"],
-                       "c": d["cevaplanan"], "s": d["soru"]} for d in liste],
+                       "c": d["cevaplanan"], "s": d["soru"], "n": d.get("not")} for d in liste],
         })
         nedenler = []
         if son3:
@@ -12031,43 +12058,78 @@ def api_teacher_assignment_tracking():
 @app.route("/api/teacher/assignments/<int:assignment_id>/student-status", methods=["POST"])
 @login_required(role=("teacher", "admin", "super_admin"), permission="assignments.view_results")
 def api_teacher_assignment_student_status(assignment_id):
-    """Öğrenciyi bu ödevden muaf tutar ya da muafı kaldırır.
-    Gövde: {"studentId": 12, "status": "muaf" | null}."""
+    """Tek öğrencinin bu ödevdeki işareti. Soru ödevinde yalnızca muaf;
+    kontrol listesinde tam / kismi / yapmadi / muaf.
+    Gövde: {"studentId": 12, "status": "muaf" | ... | null, "note"?: "..."}."""
+    data = request.get_json(silent=True) or {}
+    return _odev_isaretlerini_yaz(assignment_id, [data])
+
+
+@app.route("/api/teacher/assignments/<int:assignment_id>/checks", methods=["POST"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.view_results")
+def api_teacher_assignment_checks(assignment_id):
+    """Kontrol listesi toplu kayıt. Gövde: {"entries": [{studentId, status, note}]}.
+    status null = işareti kaldır (öğrenci yeniden "kontrol edilmedi" olur)."""
+    entries = (request.get_json(silent=True) or {}).get("entries")
+    if not isinstance(entries, list) or not entries:
+        return jsonify({"error": "Kaydedilecek işaret yok."}), 400
+    if len(entries) > 2000:
+        return jsonify({"error": "Tek seferde en fazla 2000 öğrenci işaretlenebilir."}), 400
+    return _odev_isaretlerini_yaz(assignment_id, entries)
+
+
+def _odev_isaretlerini_yaz(assignment_id, entries):
+    """assignment_student_status yazımı (tek + toplu uç ortak). Hepsi geçerliyse
+    yazar; bir tanesi bile geçersizse hiçbirini yazmaz."""
     db = get_db()
     org_id = _effective_org_id(db)
     if org_id is None:
         return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
-    a = db.execute("SELECT id, teacher_id, class_name FROM assignments WHERE id = ? AND organization_id = ?",
-                   (assignment_id, org_id)).fetchone()
+    a = db.execute("SELECT id, teacher_id, class_name, assignment_type FROM assignments "
+                   "WHERE id = ? AND organization_id = ?", (assignment_id, org_id)).fetchone()
     if not a:
         return jsonify({"error": "Ödev bulunamadı."}), 404
     if session.get("role") == "teacher" and a["teacher_id"] != session["user_id"]:
         return jsonify({"error": "Bu ödeve erişim yetkiniz yok."}), 403
-    data = request.get_json(silent=True) or {}
-    try:
-        sid = int(data.get("studentId"))
-    except (TypeError, ValueError):
-        return jsonify({"error": "Öğrenci seçilmedi."}), 400
-    if not db.execute("SELECT 1 FROM students WHERE id = ? AND organization_id = ? AND class_name = ?",
-                      (sid, org_id, a["class_name"])).fetchone():
-        return jsonify({"error": "Öğrenci bu şubede değil."}), 404
-    status = data.get("status")
-    if status not in ("muaf", None):
-        return jsonify({"error": "Geçersiz durum."}), 400
-    if status:
-        db.execute(
-            "INSERT INTO assignment_student_status (assignment_id, student_id, status, updated_by, updated_at) "
-            "VALUES (?,?,?,?,?) ON CONFLICT(assignment_id, student_id) DO UPDATE SET "
-            "status=excluded.status, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
-            (assignment_id, sid, status, session.get("user_id"), datetime.now().isoformat(timespec="seconds")),
-        )
-    else:
-        db.execute("DELETE FROM assignment_student_status WHERE assignment_id = ? AND student_id = ?",
-                   (assignment_id, sid))
+    kontrol = a["assignment_type"] == odev_takip.KONTROL_TURU
+    izinli = odev_takip.KONTROL_DURUMLARI if kontrol else ("muaf",)
+    sinif = {r["id"] for r in db.execute(
+        "SELECT id FROM students WHERE organization_id = ? AND class_name = ?", (org_id, a["class_name"]),
+    ).fetchall()}
+    temiz = []
+    for e in entries:
+        if not isinstance(e, dict):
+            return jsonify({"error": "Geçersiz kayıt."}), 400
+        try:
+            sid = int(e.get("studentId"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Öğrenci seçilmedi."}), 400
+        if sid not in sinif:
+            return jsonify({"error": "Öğrenci bu şubede değil."}), 404
+        status = e.get("status")
+        if status is not None and status not in izinli:
+            return jsonify({"error": "Geçersiz durum."}), 400
+        note = str(e.get("note") or "").strip()[:200] or None
+        temiz.append((sid, status, note))
+    now = datetime.now().isoformat(timespec="seconds")
+    kaydedilen = silinen = 0
+    for sid, status, note in temiz:
+        if status:
+            db.execute(
+                "INSERT INTO assignment_student_status (assignment_id, student_id, status, note, updated_by, updated_at) "
+                "VALUES (?,?,?,?,?,?) ON CONFLICT(assignment_id, student_id) DO UPDATE SET "
+                "status=excluded.status, note=excluded.note, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+                (assignment_id, sid, status, note, session.get("user_id"), now),
+            )
+            kaydedilen += 1
+        else:
+            silinen += db.execute("DELETE FROM assignment_student_status WHERE assignment_id = ? AND student_id = ?",
+                                  (assignment_id, sid)).rowcount
     db.commit()
-    log_audit(db, "ASSIGNMENT_STUDENT_EXEMPT" if status else "ASSIGNMENT_STUDENT_UNEXEMPT",
+    log_audit(db, "ASSIGNMENT_CHECKS_SAVED" if kontrol else
+              ("ASSIGNMENT_STUDENT_EXEMPT" if kaydedilen else "ASSIGNMENT_STUDENT_UNEXEMPT"),
               resource_type="assignment", resource_id=assignment_id)
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "saved": kaydedilen, "cleared": silinen})
 
 
 @app.route("/api/student/assignments")
@@ -12087,20 +12149,15 @@ def api_student_list_assignments():
         "ORDER BY created_at DESC",
         (student["organization_id"], student["class_name"]),
     ).fetchall()
+    durumlar = odev_takip.toplu_durumlar(db, rows, [student_id])
     out = []
     for a in rows:
-        total_questions = db.execute(
-            "SELECT COUNT(*) c FROM assignment_questions WHERE assignment_id = ? AND (student_id IS NULL OR student_id = ?)",
-            (a["id"], student_id),
-        ).fetchone()["c"]
-        answered = db.execute(
-            "SELECT COUNT(*) c FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?",
-            (a["id"], student_id),
-        ).fetchone()["c"]
+        d = durumlar[(a["id"], student_id)]
         out.append({
             "id": a["id"], "title": a["title"], "description": a["description"],
-            "dueDate": a["due_date"], "totalQuestions": total_questions,
-            "completed": answered >= total_questions and total_questions > 0,
+            "dueDate": a["due_date"], "totalQuestions": d["soru"],
+            "type": odev_takip.tur(a), "durum": d["durum"],
+            "completed": d["durum"] == "tam",
         })
     return jsonify(out)
 
@@ -12171,9 +12228,16 @@ def api_student_assignment_detail(assignment_id):
             "myAnswer": sub.get("answer"), "isCorrect": sub.get("is_correct"),
         })
 
+    kontrol = None
+    if odev_takip.tur(assignment) == odev_takip.KONTROL_TURU:
+        r = db.execute("SELECT status, note FROM assignment_student_status WHERE assignment_id = ? AND student_id = ?",
+                       (assignment_id, student_id)).fetchone()
+        d = odev_takip.kontrol_durumu(r["status"] if r else None, r["note"] if r else None)
+        kontrol = {"durum": d["durum"], "not": d["not"]}
     return jsonify({
         "id": assignment["id"], "title": assignment["title"], "description": assignment["description"],
         "dueDate": assignment["due_date"], "status": assignment["status"],
+        "type": odev_takip.tur(assignment), "kontrol": kontrol,
         "questions": out_questions,
     })
 
