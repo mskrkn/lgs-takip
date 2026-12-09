@@ -31,6 +31,7 @@
     ['subeAcikNet', 'Şube açığı (net)', 'SUBE_ACIK: şube en iyi şubenin bu kadar net gerisindeyse.'],
     ['riskNetDusus', 'Risk: net düşüşü', 'Şube detayı risk listesi: önceki döneme göre en az bu kadar düşen öğrenci.'],
     ['riskAltYuzde', 'Risk: alt dilim (%)', 'Şube detayı risk listesi: şubenin alt yüzdelik dilimi.'],
+    ['odevUyumEsigi', 'Ödev uyumu eşiği (%)', 'ODEV_UYUM_DUSUK: şubenin ödev yapma oranı (tam + kısmi/2) bunun altındaysa uyarı. En az 2 ödev gerekir.'],
   ];
 
   K.EKRANLAR.ayarlar = async function () {

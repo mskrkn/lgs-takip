@@ -158,6 +158,44 @@ def toplu_durumlar(db, odevler, ogrenci_idleri, bugun=None):
     return sonuc
 
 
+def sube_uyumlari(db, org_id, subeler, bas, bit, bugun=None):
+    """Okul Kokpiti 'ödev uyumu' için şube başına ödev yapma oranı.
+    Son günü [bas, bit] aralığında olan aktif ödevler; Ödev Takip çizelgesiyle
+    aynı kural: süresi dolmamış ödevde yapmayanlar 'bekliyor' sayılır ve orana
+    girmez, yapanlar girer. Dönüş:
+    {sube: {oran, odev, sayilan, tam, kismi, yapmadi, ogrenciOranlari}}."""
+    subeler = [s for s in subeler if s]
+    if not subeler:
+        return {}
+    bugun = bugun or date.today()
+    ph = ",".join("?" * len(subeler))
+    ogr = {}
+    for r in db.execute(f"SELECT id, class_name FROM students WHERE organization_id = ? AND class_name IN ({ph})",
+                        (org_id, *subeler)).fetchall():
+        ogr.setdefault(r["class_name"], []).append(r["id"])
+    b, e = _gun(bas), _gun(bit)
+    odevler = {}
+    for a in db.execute(f"SELECT * FROM assignments WHERE organization_id = ? AND status = 'active' "
+                        f"AND class_name IN ({ph})", (org_id, *subeler)).fetchall():
+        son = son_gun(a["due_date"], a["created_at"])
+        if son and (not b or son >= b) and (not e or son <= e):
+            odevler.setdefault(a["class_name"], []).append(a)
+    out = {}
+    for sube, rows in odevler.items():
+        sids = ogr.get(sube) or []
+        if not sids:
+            continue
+        durumlar = toplu_durumlar(db, rows, sids, bugun=bugun)
+        hepsi = [d["durum"] for d in durumlar.values()]
+        out[sube] = {
+            "oran": oran(hepsi), "odev": len(rows),
+            "sayilan": sum(1 for d in hepsi if d in SAYILAN),
+            "tam": hepsi.count("tam"), "kismi": hepsi.count("kismi"), "yapmadi": hepsi.count("yapmadi"),
+            "ogrenciOranlari": [oran([durumlar[(a["id"], sid)]["durum"] for a in rows]) for sid in sids],
+        }
+    return out
+
+
 def hafta_basi(gun):
     """Pazartesi."""
     return gun - timedelta(days=gun.weekday())

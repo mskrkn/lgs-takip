@@ -106,3 +106,23 @@
       table.simple-table th, table.simple-table td { font-size: 14.5px; padding: 12px 10px; }
       .compass-grid { grid-template-columns: 1fr; }
     }
+
+/* Ödev Takip Faz 4: veli paneli ayrıntılı ödev durumu (js/parent/veli.js) */
+.veli-odev-ozet { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 4px 0 2px; }
+.veli-odev-oran-deger { font-size: 26px; font-weight: 800; line-height: 1.1; color: var(--text-primary); }
+.veli-odev-sayilar { display: flex; flex-wrap: wrap; gap: 6px; }
+.veli-odev { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 9px 0; border-top: 1px solid var(--bg-glass-border); font-size: 13px; }
+.veli-odev-ad { min-width: 0; }
+.veli-odev-alt { font-size: 12px; margin-top: 2px; }
+.veli-odev-not { font-size: 12px; margin-top: 3px; color: var(--text-secondary); }
+.veli-odev-durum { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid transparent; }
+.veli-odev-durum.is-tam { color: #6EE7B7; background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.35); }
+.veli-odev-durum.is-kismi { color: #FCD34D; background: rgba(245,158,11,.16); border-color: rgba(245,158,11,.35); }
+.veli-odev-durum.is-yapmadi { color: #FCA5A5; background: rgba(239,68,68,.16); border-color: rgba(239,68,68,.35); }
+.veli-odev-durum.is-muaf, .veli-odev-durum.is-bekliyor { color: var(--text-secondary); background: rgba(148,163,184,.12); border-color: rgba(148,163,184,.3); }
+html[data-theme="light"] .veli-odev-durum.is-tam { color: #047857; background: rgba(16,185,129,.12); }
+html[data-theme="light"] .veli-odev-durum.is-kismi { color: #B45309; background: rgba(245,158,11,.14); }
+html[data-theme="light"] .veli-odev-durum.is-yapmadi { color: #B91C1C; background: rgba(239,68,68,.10); }
+@media (max-width: 520px) {
+  .veli-odev { flex-direction: column; gap: 6px; }
+}
