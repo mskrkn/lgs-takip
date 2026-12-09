@@ -41,6 +41,7 @@ import webbrowser
 from datetime import datetime, timedelta
 import collections
 import deneme_sihirbazi
+import odev_takip
 from functools import wraps
 
 # Konsolun kod sayfası UTF-8 olmayabilir (örn. Windows'ta chcp 65001
@@ -1628,6 +1629,23 @@ def _create_question_bank_tables(conn):
     _migrate_assignment_drive_source(conn)
     _migrate_assignment_submissions_drive_source(conn)
     _migrate_question_import_batches_queue(conn)
+
+    # Ödev Takip (odev_takip.py): cevabı kimin girdiği - 'student' (ekrandan)
+    # ya da 'teacher' (kâğıttan cevap girişi). Geç teslim yalnızca öğrencinin
+    # kendi gönderdiği cevaplardan hesaplanır; eski satırlar NULL kalır ve
+    # zamanında sayılır. assignment_student_status: öğretmenin öğrenci bazında
+    # işaretlediği durum (şimdilik yalnız 'muaf').
+    as_cols = [r[1] for r in conn.execute("PRAGMA table_info(assignment_submissions)").fetchall()]
+    if as_cols and "entered_by" not in as_cols:
+        conn.execute("ALTER TABLE assignment_submissions ADD COLUMN entered_by TEXT")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS assignment_student_status ("
+        "assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE, "
+        "student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE, "
+        "status TEXT NOT NULL, note TEXT, updated_by INTEGER, updated_at TEXT NOT NULL, "
+        "PRIMARY KEY (assignment_id, student_id))"
+    )
+    conn.commit()
 
     tc_cols = [r[1] for r in conn.execute("PRAGMA table_info(teacher_classes)").fetchall()]
     if tc_cols and "subject_id" not in tc_cols:
@@ -9851,62 +9869,55 @@ def _student_parent_status(db, student_id):
 
 
 def _student_assignment_summary(db, student_id, st):
-    """Öğrencinin sınıfına atanmış aktif ödevlerdeki teslim ve başarı özeti."""
+    """Öğrencinin sınıfına atanmış aktif ödevlerdeki teslim ve başarı özeti.
+    Durumlar Ödev Takip ile AYNI kuraldan gelir (odev_takip.py): akıllı
+    modda öğrencinin kendi soru sayısı esas alınır, muaf ödevler sayılmaz.
+    completionRate = ödev yapma oranı (tam + kısmi/2, son tarihi gelmemiş
+    ödevler hariç)."""
+    bos = {"total": 0, "submitted": 0, "pending": 0, "completionRate": None, "avgAccuracy": None, "recent": []}
     if not st or not st["class_name"]:
-        return {"total": 0, "submitted": 0, "pending": 0, "completionRate": None, "avgAccuracy": None, "recent": []}
+        return bos
     active = db.execute(
-        "SELECT a.id, a.title, a.due_date, a.created_at, "
-        "(SELECT COUNT(*) FROM assignment_questions aq WHERE aq.assignment_id = a.id) AS q_count "
-        "FROM assignments a "
+        "SELECT a.id, a.title, a.due_date, a.created_at FROM assignments a "
         "WHERE a.organization_id = ? AND a.class_name = ? AND a.status = 'active' "
         "ORDER BY a.created_at DESC, a.id DESC",
         (st["organization_id"], st["class_name"]),
     ).fetchall()
     if not active:
-        return {"total": 0, "submitted": 0, "pending": 0, "completionRate": None, "avgAccuracy": None, "recent": []}
-    a_ids = [r["id"] for r in active]
-    ph = ",".join("?" * len(a_ids))
-    sub_map = {}
-    for sr in db.execute(
-        f"SELECT assignment_id, COUNT(*) AS answered, "
-        f"SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct_cnt "
-        f"FROM assignment_submissions "
-        f"WHERE student_id = ? AND assignment_id IN ({ph}) "
-        f"GROUP BY assignment_id",
-        (student_id, *a_ids),
-    ).fetchall():
-        sub_map[sr["assignment_id"]] = (sr["answered"] or 0, sr["correct_cnt"] or 0)
-
-    submitted_cnt = 0
-    accs = []
-    recent = []
+        return bos
+    durumlar = odev_takip.toplu_durumlar(db, active, [student_id])
+    eski_ad = {"tam": "done", "kismi": "partial"}
+    total = submitted_cnt = 0
+    accs, recent, liste = [], [], []
     for a in active:
-        q_cnt = a["q_count"] or 0
-        ans_cnt, cor_cnt = sub_map.get(a["id"], (0, 0))
-        if ans_cnt > 0:
+        d = durumlar[(a["id"], student_id)]
+        if d["durum"] == "muaf":
+            continue
+        total += 1
+        liste.append(d["durum"])
+        if d["cevaplanan"]:
             submitted_cnt += 1
-            acc = round(cor_cnt / ans_cnt * 100)
-            accs.append(acc)
-            status = "done" if (q_cnt == 0 or ans_cnt >= q_cnt) else "partial"
-        else:
-            acc = None
-            status = "pending"
+            accs.append(d["basari"])
         if len(recent) < 5:
             recent.append({
                 "id": a["id"],
                 "title": a["title"],
                 "dueDate": a["due_date"],
-                "status": status,
-                "answered": ans_cnt,
-                "questionCount": q_cnt,
-                "accuracy": acc,
+                "status": eski_ad.get(d["durum"], "pending"),
+                "durum": d["durum"],
+                "gec": d["gec"],
+                "answered": d["cevaplanan"],
+                "questionCount": d["soru"],
+                "accuracy": d["basari"],
             })
-    total = len(active)
+    if not total:
+        return bos
+    oran = odev_takip.oran(liste)
     return {
         "total": total,
         "submitted": submitted_cnt,
         "pending": max(0, total - submitted_cnt),
-        "completionRate": round(submitted_cnt / total * 100) if total else None,
+        "completionRate": oran if oran is not None else round(submitted_cnt / total * 100),
         "avgAccuracy": round(sum(accs) / len(accs)) if accs else None,
         "recent": recent,
     }
@@ -11702,7 +11713,10 @@ def api_teacher_enter_answers(assignment_id):
     Gövde: {"entries": [{"studentId", "value": "native:ID"|"drive:REF", "answer": "B"|""}]}.
     Boş cevap kaydı siler. Öğretmen, öğrencinin ekrandan verdiği cevabı da
     düzeltebilir (öğrenci kilidi öğretmeni bağlamaz). Doğru/yanlış, öğrenci
-    gönderimiyle aynı kuralla (_cevap_esit) hesaplanır."""
+    gönderimiyle aynı kuralla (_cevap_esit) hesaplanır.
+    Yeni satırlar entered_by='teacher' olur. Öğrencinin ekrandan verdiği bir
+    cevap düzeltilirken submitted_at/entered_by KORUNUR: Ödev Takip geç
+    teslimi öğrencinin ilk gönderim zamanından hesaplar (odev_takip.py)."""
     db = get_db()
     org_id = _effective_org_id(db)
     if org_id is None:
@@ -11777,10 +11791,10 @@ def api_teacher_enter_answers(assignment_id):
             correct = ((drive_lookup.get(ref) or {}).get("dogru_cevap") or "").strip()
             db.execute(
                 "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, "
-                "soru_kaynagi, drive_soru_referans_id, answer, is_correct, submitted_at) "
-                "VALUES (?,?,NULL,'drive_havuzu',?,?,?,?) "
+                "soru_kaynagi, drive_soru_referans_id, answer, is_correct, submitted_at, entered_by) "
+                "VALUES (?,?,NULL,'drive_havuzu',?,?,?,?,'teacher') "
                 "ON CONFLICT(assignment_id, student_id, drive_soru_referans_id) WHERE soru_kaynagi='drive_havuzu' "
-                "DO UPDATE SET answer=excluded.answer, is_correct=excluded.is_correct, submitted_at=excluded.submitted_at",
+                "DO UPDATE SET answer=excluded.answer, is_correct=excluded.is_correct",
                 (assignment_id, sid, ref, answer, 1 if _cevap_esit(answer, correct) else 0, now),
             )
         else:
@@ -11792,9 +11806,9 @@ def api_teacher_enter_answers(assignment_id):
             ok = bool(correct) and _cevap_esit(answer, correct)
             db.execute(
                 "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, answer, "
-                "is_correct, submitted_at) VALUES (?,?,?,?,?,?) "
+                "is_correct, submitted_at, entered_by) VALUES (?,?,?,?,?,?,'teacher') "
                 "ON CONFLICT(assignment_id, student_id, question_bank_id) WHERE soru_kaynagi='native_db' DO UPDATE SET "
-                "answer=excluded.answer, is_correct=excluded.is_correct, submitted_at=excluded.submitted_at",
+                "answer=excluded.answer, is_correct=excluded.is_correct",
                 (assignment_id, sid, qid, answer, 1 if ok else 0, now),
             )
             _record_attempt(db, sid, qid, assignment_id=assignment_id, answer=answer,
@@ -11849,6 +11863,210 @@ def api_teacher_cancel_assignment(assignment_id):
     )
     db.commit()
     log_audit(db, "ASSIGNMENT_CANCELLED", resource_type="assignment", resource_id=assignment_id)
+    return jsonify({"ok": True})
+
+
+# ---- Ödev Takip: öğrenci × ödev çizelgesi (durum kuralları: odev_takip.py) ----
+ODEV_TAKIP_EN_FAZLA = 60
+
+
+def _odev_dersleri(db, odevler):
+    """{assignment_id: ders adı}. Önce ödev tarifindeki ders, yoksa
+    sorularının çoğunluğunun dersi (native: subjects, Drive: 'ders')."""
+    out, eksik = {}, []
+    for a in odevler:
+        ad = None
+        if a["recipe_json"]:
+            try:
+                ad = (json.loads(a["recipe_json"]) or {}).get("subjectName")
+            except (ValueError, TypeError, AttributeError):
+                ad = None
+        if ad:
+            out[a["id"]] = str(ad).strip()
+        else:
+            eksik.append(a["id"])
+    if not eksik:
+        return out
+    ph = ",".join("?" * len(eksik))
+    sayim = {}
+    for r in db.execute(
+        f"SELECT aq.assignment_id, s.name ad, COUNT(*) c FROM assignment_questions aq "
+        f"JOIN question_bank qb ON qb.id = aq.question_bank_id JOIN subjects s ON s.id = qb.subject_id "
+        f"WHERE aq.assignment_id IN ({ph}) GROUP BY aq.assignment_id, s.name", eksik,
+    ).fetchall():
+        sayim.setdefault(r["assignment_id"], collections.Counter())[r["ad"]] += r["c"]
+    drive = db.execute(
+        f"SELECT assignment_id, drive_soru_referans_id ref FROM assignment_questions "
+        f"WHERE soru_kaynagi = 'drive_havuzu' AND assignment_id IN ({ph})", eksik,
+    ).fetchall()
+    if drive:
+        lookup = {d["soru_id"]: d for d in soru_havuzu_drive.get_all_questions()}
+        for r in drive:
+            ad = ((lookup.get(r["ref"]) or {}).get("ders") or "").strip()
+            if ad:
+                sayim.setdefault(r["assignment_id"], collections.Counter())[ad] += 1
+    for aid in eksik:
+        if sayim.get(aid):
+            out[aid] = sayim[aid].most_common(1)[0][0]
+    return out
+
+
+@app.route("/api/teacher/assignments/tracking")
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.view_results")
+def api_teacher_assignment_tracking():
+    """Ödev Takip ekranı: seçili şubede, tarih aralığında verilen aktif
+    ödevler × şubenin öğrencileri. Öğretmen yalnızca kendi ödevlerini görür.
+    Sorgu: class, from, to (YYYY-MM-DD, ödevin verildiği gün), subject."""
+    db = get_db()
+    org_id = _effective_org_id(db)
+    if org_id is None:
+        return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+    q = "SELECT * FROM assignments WHERE organization_id = ? AND status = 'active'"
+    params = [org_id]
+    if session.get("role") == "teacher":
+        q += " AND teacher_id = ?"
+        params.append(session["user_id"])
+    hepsi = db.execute(q + " ORDER BY created_at, id", params).fetchall()
+
+    sinif_sayim = collections.Counter(a["class_name"] for a in hepsi)
+    siniflar = sorted(sinif_sayim, key=lambda c: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", c or "")])
+    sinif = (request.args.get("class") or "").strip()
+    if sinif not in sinif_sayim:
+        sinif = hepsi[-1]["class_name"] if hepsi else ""
+    bos_yanit = {"classes": [{"name": c, "count": sinif_sayim[c]} for c in siniflar], "className": sinif,
+                 "subjects": [], "assignments": [], "students": [], "summary": None, "weekly": [], "attention": [],
+                 "truncated": False}
+    if not sinif:
+        return jsonify(bos_yanit)
+
+    odevler = [a for a in hepsi if a["class_name"] == sinif]
+    ders = _odev_dersleri(db, odevler)
+    bos_yanit["subjects"] = sorted({d for d in ders.values() if d}, key=lambda x: x.casefold())
+    bas = odev_takip._gun(request.args.get("from"))
+    bit = odev_takip._gun(request.args.get("to"))
+    secili_ders = (request.args.get("subject") or "").strip()
+    odevler = [a for a in odevler
+               if (not bas or (odev_takip._gun(a["created_at"]) or bas) >= bas)
+               and (not bit or (odev_takip._gun(a["created_at"]) or bit) <= bit)
+               and (not secili_ders or ders.get(a["id"]) == secili_ders)]
+    truncated = len(odevler) > ODEV_TAKIP_EN_FAZLA
+    odevler = odevler[-ODEV_TAKIP_EN_FAZLA:]
+    bos_yanit["truncated"] = truncated
+
+    ogrenciler = db.execute(
+        "SELECT id, first_name, last_name, school_number FROM students WHERE organization_id = ? AND class_name = ? "
+        "ORDER BY CAST(school_number AS INTEGER), school_number, last_name, first_name",
+        (org_id, sinif),
+    ).fetchall()
+    if not odevler or not ogrenciler:
+        return jsonify(bos_yanit)
+
+    bugun = datetime.now().date()
+    durumlar = odev_takip.toplu_durumlar(db, odevler, [s["id"] for s in ogrenciler], bugun=bugun)
+    kisa = {"tam": "T", "kismi": "K", "yapmadi": "Y", "bekliyor": "B", "muaf": "M"}
+
+    def _ozet(liste):
+        say = collections.Counter(d["durum"] for d in liste)
+        teslim = [d for d in liste if d["durum"] in ("tam", "kismi")]
+        cevap = sum(d["cevaplanan"] for d in teslim)
+        return {
+            "oran": odev_takip.oran([d["durum"] for d in liste]),
+            "tam": say["tam"], "kismi": say["kismi"], "yapmadi": say["yapmadi"],
+            "bekliyor": say["bekliyor"], "muaf": say["muaf"],
+            "gec": sum(1 for d in teslim if d["gec"]),
+            "zamaninda": round(100 * sum(1 for d in teslim if not d["gec"]) / len(teslim)) if teslim else None,
+            "basari": round(100 * sum(d["dogru"] for d in teslim) / cevap) if cevap else None,
+        }
+
+    odev_out = []
+    for a in odevler:
+        liste = [durumlar[(a["id"], s["id"])] for s in ogrenciler]
+        son = odev_takip.son_gun(a["due_date"], a["created_at"])
+        odev_out.append({
+            "id": a["id"], "title": a["title"], "dueDate": a["due_date"], "createdAt": a["created_at"],
+            "type": a["assignment_type"] or "manual", "subject": ders.get(a["id"]),
+            "acik": bool(son and bugun <= son), **_ozet(liste),
+        })
+
+    ogr_out, dikkat = [], []
+    for s in ogrenciler:
+        liste = [durumlar[(a["id"], s["id"])] for a in odevler]
+        oz = _ozet(liste)
+        sayilan = [d["durum"] for d in liste if d["durum"] in odev_takip.SAYILAN]
+        son3 = len(sayilan) >= 3 and all(d == "yapmadi" for d in sayilan[-3:])
+        ad = f'{s["first_name"]} {s["last_name"]}'.strip()
+        ogr_out.append({
+            "id": s["id"], "name": ad, "no": s["school_number"], **oz,
+            "son3": son3,
+            "cells": [{"d": kisa[d["durum"]], "g": 1 if d["gec"] else 0, "b": d["basari"],
+                       "c": d["cevaplanan"], "s": d["soru"]} for d in liste],
+        })
+        nedenler = []
+        if son3:
+            nedenler.append("Son 3 ödevi yapmadı")
+        if len(sayilan) >= 3 and oz["oran"] is not None and oz["oran"] < 50:
+            nedenler.append(f"Ödev yapma oranı %{oz['oran']}")
+        if nedenler:
+            dikkat.append({"id": s["id"], "name": ad, "no": s["school_number"], "oran": oz["oran"], "nedenler": nedenler})
+    dikkat.sort(key=lambda x: (x["oran"] if x["oran"] is not None else 101))
+
+    haftalar = {}
+    for a in odevler:
+        son = odev_takip.son_gun(a["due_date"], a["created_at"])
+        if not son:
+            continue
+        hafta = odev_takip.hafta_basi(son).isoformat()
+        haftalar.setdefault(hafta, []).extend(durumlar[(a["id"], s["id"])]["durum"] for s in ogrenciler)
+    weekly = [{"hafta": h, "oran": odev_takip.oran(v)} for h, v in sorted(haftalar.items())]
+    weekly = [w for w in weekly if w["oran"] is not None]
+
+    tum = [durumlar[k] for k in durumlar]
+    ozet = _ozet(tum)
+    ozet["odevSayisi"] = len(odevler)
+    ozet["ogrenciSayisi"] = len(ogrenciler)
+    return jsonify({**bos_yanit, "assignments": odev_out, "students": ogr_out, "summary": ozet,
+                    "weekly": weekly, "attention": dikkat})
+
+
+@app.route("/api/teacher/assignments/<int:assignment_id>/student-status", methods=["POST"])
+@login_required(role=("teacher", "admin", "super_admin"), permission="assignments.view_results")
+def api_teacher_assignment_student_status(assignment_id):
+    """Öğrenciyi bu ödevden muaf tutar ya da muafı kaldırır.
+    Gövde: {"studentId": 12, "status": "muaf" | null}."""
+    db = get_db()
+    org_id = _effective_org_id(db)
+    if org_id is None:
+        return jsonify({"error": "Okul seçilmedi ya da bulunamadı."}), 400
+    a = db.execute("SELECT id, teacher_id, class_name FROM assignments WHERE id = ? AND organization_id = ?",
+                   (assignment_id, org_id)).fetchone()
+    if not a:
+        return jsonify({"error": "Ödev bulunamadı."}), 404
+    if session.get("role") == "teacher" and a["teacher_id"] != session["user_id"]:
+        return jsonify({"error": "Bu ödeve erişim yetkiniz yok."}), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        sid = int(data.get("studentId"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Öğrenci seçilmedi."}), 400
+    if not db.execute("SELECT 1 FROM students WHERE id = ? AND organization_id = ? AND class_name = ?",
+                      (sid, org_id, a["class_name"])).fetchone():
+        return jsonify({"error": "Öğrenci bu şubede değil."}), 404
+    status = data.get("status")
+    if status not in ("muaf", None):
+        return jsonify({"error": "Geçersiz durum."}), 400
+    if status:
+        db.execute(
+            "INSERT INTO assignment_student_status (assignment_id, student_id, status, updated_by, updated_at) "
+            "VALUES (?,?,?,?,?) ON CONFLICT(assignment_id, student_id) DO UPDATE SET "
+            "status=excluded.status, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+            (assignment_id, sid, status, session.get("user_id"), datetime.now().isoformat(timespec="seconds")),
+        )
+    else:
+        db.execute("DELETE FROM assignment_student_status WHERE assignment_id = ? AND student_id = ?",
+                   (assignment_id, sid))
+    db.commit()
+    log_audit(db, "ASSIGNMENT_STUDENT_EXEMPT" if status else "ASSIGNMENT_STUDENT_UNEXEMPT",
+              resource_type="assignment", resource_id=assignment_id)
     return jsonify({"ok": True})
 
 
@@ -12467,8 +12685,8 @@ def api_student_submit_assignment(assignment_id):
             is_correct = _cevap_esit(answer_text, correct)
             db.execute(
                 "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, "
-                "soru_kaynagi, drive_soru_referans_id, answer, is_correct, submitted_at) "
-                "VALUES (?,?,NULL,'drive_havuzu',?,?,?,?) "
+                "soru_kaynagi, drive_soru_referans_id, answer, is_correct, submitted_at, entered_by) "
+                "VALUES (?,?,NULL,'drive_havuzu',?,?,?,?,'student') "
                 "ON CONFLICT(assignment_id, student_id, drive_soru_referans_id) WHERE soru_kaynagi='drive_havuzu' "
                 "DO UPDATE SET answer=excluded.answer, is_correct=excluded.is_correct, submitted_at=excluded.submitted_at",
                 (assignment_id, student_id, drive_ref_id, answer_text, 1 if is_correct else 0, now),
@@ -12496,7 +12714,7 @@ def api_student_submit_assignment(assignment_id):
         )
         db.execute(
             "INSERT INTO assignment_submissions (assignment_id, student_id, question_bank_id, answer, "
-            "is_correct, submitted_at) VALUES (?,?,?,?,?,?) "
+            "is_correct, submitted_at, entered_by) VALUES (?,?,?,?,?,?,'student') "
             "ON CONFLICT(assignment_id, student_id, question_bank_id) WHERE soru_kaynagi='native_db' DO UPDATE SET "
             "answer=excluded.answer, is_correct=excluded.is_correct, submitted_at=excluded.submitted_at",
             (assignment_id, student_id, qid, answer_text, 1 if is_correct else 0, now),
@@ -12586,20 +12804,19 @@ def api_parent_list_assignments():
             "ORDER BY created_at DESC",
             (child["organization_id"], child["class_name"]),
         ).fetchall()
+        # Soru sayısı öğrencinin KENDİ setinden (akıllı modda paylaşımlı +
+        # kendine özel); eskiden ödevin bütün soruları sayılıyordu ve akıllı
+        # ödevi tam yapan öğrenci velisine "Bekliyor" görünüyordu.
+        durumlar = odev_takip.toplu_durumlar(db, rows, [child["id"]])
         for a in rows:
-            total_questions = db.execute(
-                "SELECT COUNT(*) c FROM assignment_questions WHERE assignment_id = ?", (a["id"],)
-            ).fetchone()["c"]
-            answered = db.execute(
-                "SELECT COUNT(*) c FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?",
-                (a["id"], child["id"]),
-            ).fetchone()["c"]
+            d = durumlar[(a["id"], child["id"])]
             out.append({
                 "assignmentId": a["id"], "title": a["title"], "dueDate": a["due_date"],
                 "studentId": child["id"],
                 "studentName": f'{child["first_name"]} {child["last_name"]}'.strip(),
-                "totalQuestions": total_questions,
-                "completed": answered >= total_questions and total_questions > 0,
+                "totalQuestions": d["soru"], "answered": d["cevaplanan"],
+                "durum": d["durum"], "gec": d["gec"],
+                "completed": d["durum"] == "tam",
             })
     return jsonify(out)
 

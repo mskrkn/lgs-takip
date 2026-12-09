@@ -17,6 +17,8 @@ deneme_sonuclari.csv
 !omr_reports.py
 !backup_db.py
 !deneme_sihirbazi.py
+!odev_takip.py
+!tests/test_odev_takip.py
 !kokpit.py
 !kokpit_hesap.py
 !kokpit_rapor.py
