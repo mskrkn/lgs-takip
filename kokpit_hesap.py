@@ -63,13 +63,14 @@ AY_AD = ["", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz",
 # Uyari kodlari onem sirasina gore (sartname 6). VERI_EKSIK listede degil,
 # Veri durumu kartinda gosterilir ama siralamada en ustte.
 UYARI_ONEM = ["VERI_EKSIK", "SUBE_PUAN_DUSUS", "DERS_NET_DUSUS", "YANLIS_YUKSEK",
-              "SUBE_ACIK", "KATILIM_DUSUK"]
+              "SUBE_ACIK", "ODEV_UYUM_DUSUK", "KATILIM_DUSUK"]
 UYARI_AKSIYON = {
     "SUBE_PUAN_DUSUS": ("ogretmen_bildirim", "Öğretmenlere bildir"),
     "DERS_NET_DUSUS": ("ogretmen_bildirim", "Öğretmenlere bildir"),
     "YANLIS_YUKSEK": ("odev_oneri", "Ödev öner"),
     "SUBE_ACIK": ("odev_oneri", "Ödev öner"),
     "KATILIM_DUSUK": ("veli_bildirim", "Velilere bildir"),
+    "ODEV_UYUM_DUSUK": ("ogretmen_bildirim", "Öğretmenlere bildir"),
     "VERI_EKSIK": ("veri_girisi", "Veri girişine git"),
 }
 
@@ -86,7 +87,12 @@ AYAR_TANIM = {
     "subeAcikNet": (10.0, 0.1, 90.0),       # SUBE_ACIK (net)
     "riskNetDusus": (5.0, 0.1, 90.0),       # sube detayi risk listesi: net dususu
     "riskAltYuzde": (20.0, 1.0, 100.0),     # sube detayi risk listesi: alt dilim (%)
+    "odevUyumEsigi": (60.0, 1.0, 100.0),    # ODEV_UYUM_DUSUK: sube odev yapma orani esigi (%)
 }
+# ODEV_UYUM_DUSUK icin en az bu kadar degerlendirilmis odev ve ogrenci-odev
+# hucresi olmali (tek odevlik/az veriyle alarm verilmesin).
+ODEV_UYARI_EN_AZ_ODEV = 2
+ODEV_UYARI_EN_AZ_HUCRE = 10
 VARSAYILAN_AYARLAR = {k: v[0] for k, v in AYAR_TANIM.items()}
 
 
@@ -746,6 +752,39 @@ def uyarilar(cur, once, sonra, katilim, ayar, etiket_sonra="", donem_kodu="", so
 
     sira = {k: i for i, k in enumerate(UYARI_ONEM)}
     out.sort(key=lambda u: (sira[u["kod"]], -u["etki"]))
+    return out
+
+
+def uyari_sirala(liste):
+    sira = {k: i for i, k in enumerate(UYARI_ONEM)}
+    return sorted(liste, key=lambda u: (sira.get(u["kod"], len(sira)), -u["etki"]))
+
+
+def odev_uyarilari(uyum, ayar, donem_kodu="", etiket=""):
+    """ODEV_UYUM_DUSUK: subenin ödev yapma oranı (odev_takip.sube_uyumlari)
+    esigin altinda. Deneme verisinden bagimsizdir."""
+    esik = ayar["odevUyumEsigi"]
+    tur, aksiyon_etiket = UYARI_AKSIYON["ODEV_UYUM_DUSUK"]
+    out = []
+    for cls in _sube_sirala(list(uyum)):
+        u = uyum[cls]
+        if u["oran"] is None or u["odev"] < ODEV_UYARI_EN_AZ_ODEV or u["sayilan"] < ODEV_UYARI_EN_AZ_HUCRE:
+            continue
+        if u["oran"] >= esik:
+            continue
+        dusuk = sum(1 for x in u["ogrenciOranlari"] if x is not None and x < esik)
+        zaman = (etiket or "Bu dönem").strip()
+        detay = (f"{zaman}: {u['odev']} ödevde ödev yapma oranı %{u['oran']} (eşik %{fmt(esik, 0)}). "
+                 f"{dusuk} öğrencinin kendi oranı eşiğin altında; {u['yapmadi']} kez ödev hiç yapılmadı.")
+        out.append({
+            "kod": "ODEV_UYUM_DUSUK", "anahtar": f"ODEV_UYUM_DUSUK:{cls}:{donem_kodu}", "etki": esik - u["oran"],
+            "baslik": f"{ek(cls, 'de')} ödev uyumu düşük: %{u['oran']}", "detay": detay,
+            "hedef": {"sube": cls},
+            "veri": {"oran": u["oran"], "esik": esik, "odev": u["odev"], "tam": u["tam"], "kismi": u["kismi"],
+                     "yapmadi": u["yapmadi"], "dusukOgrenci": dusuk},
+            "aksiyon": {"tur": tur, "etiket": aksiyon_etiket},
+            "detayLink": {"tip": "sube", "id": cls},
+        })
     return out
 
 

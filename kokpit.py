@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import io
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -33,6 +34,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, Response, jsonify, redirect, request, send_file, session
 
 import kokpit_hesap as K
+import odev_takip
 
 S = None  # server modulu (register ile atanir)
 bp = Blueprint("kokpit", __name__)
@@ -459,7 +461,21 @@ def _analiz_paketi(db, org_id, veri, donem, ayar):
     capa = (donem["sonra"] or donem["secili"])["bas"][:7] if donem["kod"] != "ozel" else \
         donem["secili"]["bas"] + "_" + donem["secili"]["bit"]
     analiz = K.acilis_analizi(cur, once, sonra, katilim, ayar, dict(donem, kod=capa), _baglam(veri, cur_ids))
+    analiz["uyarilar"] = K.uyari_sirala(analiz["uyarilar"] + _odev_uyarilari(db, org_id, veri, donem, ayar, capa))
     return cur, once, sonra, katilim, analiz
+
+
+def _odev_uyarilari(db, org_id, veri, donem, ayar, capa):
+    """ODEV_UYUM_DUSUK: secili seviyenin subelerinde secili donemde son gunu
+    gelmis odevlerin yapma orani (Ödev Takip kurali). Hata kokpiti dusurmez."""
+    try:
+        subeler = sorted({s["class_name"] for s in veri["kayitli"] if s["class_name"]})
+        aralik = donem["secili"]
+        uyum = odev_takip.sube_uyumlari(db, org_id, subeler, aralik["bas"], aralik["bit"])
+        return K.odev_uyarilari(uyum, ayar, capa, aralik.get("etiket", ""))
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("kokpit").warning("Kokpit ödev uyumu hesaplanamadı (okul %s): %s", org_id, exc)
+        return []
 
 
 def _veri_durumu_paketi(veri, donem):
@@ -1080,8 +1096,11 @@ def aksiyon_plani(db, okul_id, govde, args):
                             for t in alicilar]
         plan["not"] = not_
         plan["baslik"] = f"Okul Kokpiti: {u['baslik']}"
+        nerede = ("Öğrenci bazında durumu öğretmen panelinizdeki Ödev Merkezi > 📈 Ödev Takip ekranında görebilirsiniz."
+                  if u["kod"] == "ODEV_UYUM_DUSUK" else
+                  "Sınıf ayrıntıları için öğretmen panelinizdeki Sınıflarım ekranına bakabilirsiniz.")
         plan["metin"] = (f"{u['baslik']}. {u['detay']}\n\nOkul yönetimi bu durumu birlikte değerlendirmek istiyor. "
-                         f"Sınıf ayrıntıları için öğretmen panelinizdeki Sınıflarım ekranına bakabilirsiniz.")
+                         + nerede)
         plan["link"] = "/ogretmen.html"
     elif tur == "odev_oneri":
         adet = govde.get("soruSayisi") or ODEV_VARSAYILAN_SORU
