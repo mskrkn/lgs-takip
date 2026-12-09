@@ -1,0 +1,265 @@
+"""Ödev Takip testleri (geçici SQLite, gerçek veritabanına dokunmaz):
+- durum kuralları: tam / kısmi / yapmadı / bekliyor / muaf, geç teslim, son tarihsiz ödev
+- ödev yapma oranı (kısmi yarım, muaf ve bekliyor sayılmaz)
+- kâğıttan girilen cevap geç sayılmaz; öğrencinin cevabı düzeltilince ilk gönderim zamanı korunur
+- akıllı modda öğrencinin KENDİ soru sayısı esas alınır (veli paneli + öğrenci özeti hatası)
+- çizelge ucu: hücreler, özet, dikkat listesi, başka öğretmenin ödevi görünmez
+- muaf işaretleme ucu
+"""
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import odev_takip  # noqa: E402
+
+
+class DurumKurallari(unittest.TestCase):
+    BUGUN = date(2026, 12, 9)
+
+    def d(self, **kw):
+        arg = dict(soru=10, cevaplanan=0, dogru=0, ilk_ogrenci_cevap=None, ogretmen_girisi=False,
+                   due_date="2026-12-05", created_at="2026-12-01T10:00:00", bugun=self.BUGUN)
+        arg.update(kw)
+        return odev_takip.durum_hesapla(**arg)
+
+    def test_temel_durumlar(self):
+        self.assertEqual(self.d(cevaplanan=10, dogru=7)["durum"], "tam")
+        self.assertEqual(self.d(cevaplanan=10, dogru=7)["basari"], 70)
+        self.assertEqual(self.d(cevaplanan=4)["durum"], "kismi")
+        self.assertEqual(self.d()["durum"], "yapmadi")
+        self.assertEqual(self.d(due_date="2026-12-09")["durum"], "bekliyor")  # son gün bugün
+        self.assertEqual(self.d(muaf=True, cevaplanan=10)["durum"], "muaf")
+
+    def test_gec_teslim(self):
+        self.assertTrue(self.d(cevaplanan=10, ilk_ogrenci_cevap="2026-12-06T08:00:00")["gec"])
+        self.assertFalse(self.d(cevaplanan=10, ilk_ogrenci_cevap="2026-12-05T23:59:00")["gec"])
+        # öğretmen kâğıttan girdiyse geç sayılmaz
+        self.assertFalse(self.d(cevaplanan=10, ilk_ogrenci_cevap="2026-12-07", ogretmen_girisi=True)["gec"])
+        # entered_by bilinmeyen eski kayıt (ilk_ogrenci_cevap None) geç sayılmaz
+        self.assertFalse(self.d(cevaplanan=10)["gec"])
+
+    def test_son_tarihsiz(self):
+        # 2026-12-01 + 7 gün = 2026-12-08; 9'unda yapmadı, 8'inde bekliyor
+        self.assertEqual(self.d(due_date=None)["durum"], "yapmadi")
+        self.assertEqual(self.d(due_date=None, bugun=date(2026, 12, 8))["durum"], "bekliyor")
+        self.assertFalse(self.d(due_date=None, cevaplanan=10, ilk_ogrenci_cevap="2026-12-30")["gec"])
+
+    def test_oran(self):
+        self.assertEqual(odev_takip.oran(["tam", "kismi", "yapmadi", "muaf", "bekliyor"]), 50)
+        self.assertIsNone(odev_takip.oran(["muaf", "bekliyor"]))
+        self.assertEqual(odev_takip.oran(["tam", "tam"]), 100)
+
+
+class OdevTakipUclari(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fd, cls.tmp_db = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        cls._prev_env = os.environ.get("EDUPUSULA_DB_PATH")
+        os.environ["EDUPUSULA_DB_PATH"] = cls.tmp_db
+        import server  # noqa: E402
+        import soru_havuzu_drive  # noqa: E402
+        cls.server = server
+        cls.drive = soru_havuzu_drive
+        cls._prev_server_db = server.DB_PATH
+        server.DB_PATH = cls.tmp_db
+        server.init_db()
+        cls._prev_get_all = soru_havuzu_drive.get_all_questions
+        soru_havuzu_drive.get_all_questions = lambda force_refresh=False: []
+
+        c = sqlite3.connect(cls.tmp_db)
+        c.row_factory = sqlite3.Row
+        c.execute("INSERT INTO organizations (id, name, slug, status, created_at, updated_at) VALUES (10, 'Test Ortaokulu', 'test', 'active', '2026-09-01', '2026-09-01')")
+        for uid, ad in ((101, "mat_ogr"), (102, "fen_ogr")):
+            c.execute(
+                "INSERT INTO users (id, username, password_hash, role, display_name, class_name, subject, active, organization_id, created_at) "
+                "VALUES (?, ?, 'x', 'teacher', ?, '7-A', 'Matematik', 1, 10, '2026-09-01')", (uid, ad, ad))
+        for sid, no, ad in ((201, "1", "Ali"), (202, "2", "Ayşe"), (203, "3", "Can")):
+            c.execute("INSERT INTO students (id, school_number, first_name, last_name, class_name, organization_id) "
+                      "VALUES (?, ?, ?, 'Test', '7-A', 10)", (sid, no, ad))
+        c.execute("INSERT INTO users (id, username, password_hash, role, display_name, active, organization_id, student_id, created_at) "
+                  "VALUES (301, 'ali', 'x', 'student', 'Ali Test', 1, 10, 201, '2026-09-01')")
+        c.execute("INSERT INTO users (id, username, password_hash, role, display_name, active, organization_id, created_at) "
+                  "VALUES (401, 'ali_veli', 'x', 'parent', 'Ali Veli', 1, 10, '2026-09-01')")
+        c.execute("INSERT INTO parent_students (parent_user_id, student_id) VALUES (401, 201)")
+        row = c.execute("SELECT id FROM subjects WHERE lower(name)='matematik' ORDER BY id LIMIT 1").fetchone()
+        subj = row[0] if row else c.execute("INSERT INTO subjects (name, code) VALUES ('Matematik', 'TEST_MAT')").lastrowid
+        for qid, cevap in ((501, "A"), (503, "D")):
+            c.execute(
+                "INSERT INTO question_bank (id, organization_id, display_code, subject_id, grade_level, image_path, "
+                "question_type, correct_answer, status, created_at, updated_at) VALUES (?,10,?,?, '7','x.png','coktan_secmeli',?,'published','2026-09-01','2026-09-01')",
+                (qid, f"N-{qid}", subj, cevap))
+
+        def odev(aid, teacher, title, created, due, tip="manual"):
+            c.execute("INSERT INTO assignments (id, organization_id, teacher_id, class_name, title, due_date, status, "
+                      "assignment_type, created_at, updated_at) VALUES (?,10,?,'7-A',?,?,'active',?,?,?)",
+                      (aid, teacher, title, due, tip, created, created))
+
+        def soru(aid, qid, sid=None, i=0):
+            c.execute("INSERT INTO assignment_questions (assignment_id, question_bank_id, order_index, student_id, soru_kaynagi) "
+                      "VALUES (?,?,?,?,'native_db')", (aid, qid, i, sid))
+
+        odev(900, 101, "Ö0", "2026-01-01T09:00:00", "2026-01-03")
+        soru(900, 501)
+        odev(901, 101, "Ö1", "2026-01-05T09:00:00", "2026-01-10")
+        soru(901, 501, i=0)
+        soru(901, 503, i=1)
+        odev(902, 101, "Ö2 akıllı", "2026-01-12T09:00:00", "2026-01-15", tip="smart")
+        soru(902, 501, sid=201)
+        soru(902, 501, sid=202, i=0)
+        soru(902, 503, sid=202, i=1)
+        soru(902, 503, sid=203)
+        odev(903, 101, "Ö3 açık", "2026-01-20T09:00:00", "2099-01-01")
+        soru(903, 501)
+        odev(904, 102, "Fen ödevi", "2026-01-06T09:00:00", "2026-01-09")
+        soru(904, 501)
+        server._sync_user_roles_and_profiles(c, 10)
+        c.commit()
+        c.close()
+
+        ogr = cls.ogretmen()
+        st = cls.ogrenci()
+        # Ö0: Ali kâğıttan (öğretmen girdi); Ayşe muaf; Can yapmadı
+        assert ogr.post("/api/teacher/assignments/900/answers", json={"entries": [
+            {"studentId": 201, "value": "native:501", "answer": "A"}]}).status_code == 200
+        assert ogr.post("/api/teacher/assignments/900/student-status", json={"studentId": 202, "status": "muaf"}).status_code == 200
+        # Ö1: Ali ekrandan, son tarihten sonra (bugün) -> tam + geç; Ayşe kâğıttan tek soru -> kısmi
+        assert st.post("/api/student/assignments/901/submit", json={"answers": [
+            {"questionBankId": 501, "driveReferansId": None, "answer": "A"},
+            {"questionBankId": 503, "driveReferansId": None, "answer": "B"}]}).status_code == 200
+        assert ogr.post("/api/teacher/assignments/901/answers", json={"entries": [
+            {"studentId": 202, "value": "native:501", "answer": "C"}]}).status_code == 200
+        # Ö2 akıllı: Ali kendi tek sorusunu cevaplar -> tam
+        assert st.post("/api/student/assignments/902/submit", json={"answers": [
+            {"questionBankId": 501, "driveReferansId": None, "answer": "A"}]}).status_code == 200
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.drive.get_all_questions = cls._prev_get_all
+        cls.server.DB_PATH = cls._prev_server_db
+        if cls._prev_env is None:
+            os.environ.pop("EDUPUSULA_DB_PATH", None)
+        else:
+            os.environ["EDUPUSULA_DB_PATH"] = cls._prev_env
+        for ext in ("", "-wal", "-shm"):
+            try:
+                os.remove(cls.tmp_db + ext)
+            except OSError:
+                pass
+
+    @classmethod
+    def _client(cls, **sess):
+        cl = cls.server.app.test_client()
+        with cl.session_transaction() as s:
+            s.update(sess)
+        return cl
+
+    @classmethod
+    def ogretmen(cls, uid=101):
+        return cls._client(user_id=uid, role="teacher", class_name="7-A", homeroom_class_name=None)
+
+    @classmethod
+    def ogrenci(cls):
+        return cls._client(user_id=301, role="student", student_id=201)
+
+    def takip(self, uid=101):
+        r = self.ogretmen(uid).get("/api/teacher/assignments/tracking?class=7-A")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        return r.get_json()
+
+    def hucreler(self, d):
+        ids = [a["id"] for a in d["assignments"]]
+        return {(s["name"].split()[0], ids[i]): c for s in d["students"] for i, c in enumerate(s["cells"])}
+
+    def test_cizelge_hucreleri(self):
+        d = self.takip()
+        self.assertEqual([a["id"] for a in d["assignments"]], [900, 901, 902, 903])  # 904 başka öğretmenin
+        h = self.hucreler(d)
+        self.assertEqual((h[("Ali", 900)]["d"], h[("Ali", 900)]["g"]), ("T", 0))  # kâğıttan: geç değil
+        self.assertEqual((h[("Ali", 901)]["d"], h[("Ali", 901)]["g"], h[("Ali", 901)]["b"]), ("T", 1, 50))
+        self.assertEqual((h[("Ali", 902)]["d"], h[("Ali", 902)]["s"], h[("Ali", 902)]["g"]), ("T", 1, 1))  # akıllı: kendi 1 sorusu
+        self.assertEqual(h[("Ayşe", 900)]["d"], "M")
+        self.assertEqual((h[("Ayşe", 901)]["d"], h[("Ayşe", 901)]["b"]), ("K", 0))
+        self.assertEqual(h[("Ayşe", 902)]["d"], "Y")
+        self.assertEqual([h[("Can", a)]["d"] for a in (900, 901, 902, 903)], ["Y", "Y", "Y", "B"])
+
+    def test_ozet_ve_dikkat(self):
+        d = self.takip()
+        oz = d["summary"]
+        # sayılan: T=3 (Ali), K=1, Y=4 -> (3 + 0.5) / 8 = %44
+        self.assertEqual((oz["tam"], oz["kismi"], oz["yapmadi"], oz["muaf"], oz["bekliyor"]), (3, 1, 4, 1, 3))
+        self.assertEqual(oz["oran"], 44)
+        self.assertEqual(oz["gec"], 2)  # Ali Ö1 ve Ö2'yi son tarihten sonra ekrandan çözdü
+        self.assertEqual(oz["zamaninda"], 50)  # 4 teslimin 2'si zamanında
+        ogr = {s["name"].split()[0]: s for s in d["students"]}
+        self.assertEqual((ogr["Ali"]["oran"], ogr["Ayşe"]["oran"], ogr["Can"]["oran"]), (100, 25, 0))
+        self.assertTrue(ogr["Can"]["son3"])
+        # Ayşe'nin oranı düşük ama sayılan ödevi 3'ten az -> listede yok
+        self.assertEqual([x["name"].split()[0] for x in d["attention"]], ["Can"])
+        self.assertEqual(d["classes"], [{"name": "7-A", "count": 4}])
+
+    def test_baska_ogretmen_kendi_odevini_gorur(self):
+        d = self.takip(uid=102)
+        self.assertEqual([a["id"] for a in d["assignments"]], [904])
+
+    def test_tarih_filtresi(self):
+        r = self.ogretmen().get("/api/teacher/assignments/tracking?class=7-A&from=2026-01-05&to=2026-01-12")
+        self.assertEqual([a["id"] for a in r.get_json()["assignments"]], [901, 902])
+
+    def test_duzeltme_ilk_gonderimi_korur(self):
+        # Öğretmen Ali'nin ekrandan verdiği yanlış cevabı düzeltir; geç bayrağı kalmalı
+        ogr = self.ogretmen()
+        r = ogr.post("/api/teacher/assignments/901/answers", json={"entries": [
+            {"studentId": 201, "value": "native:503", "answer": "D"}]})
+        self.assertEqual(r.get_json()["saved"], 1)
+        c = sqlite3.connect(self.tmp_db)
+        eb = c.execute("SELECT entered_by FROM assignment_submissions WHERE assignment_id=901 AND student_id=201 "
+                       "AND question_bank_id=503").fetchone()[0]
+        c.close()
+        self.assertEqual(eb, "student")
+        h = self.hucreler(self.takip())
+        self.assertEqual((h[("Ali", 901)]["g"], h[("Ali", 901)]["b"]), (1, 100))
+        # geri al: diğer testler başlangıç durumunu bekliyor
+        ogr.post("/api/teacher/assignments/901/answers", json={"entries": [
+            {"studentId": 201, "value": "native:503", "answer": "B"}]})
+
+    def test_muaf_ucu(self):
+        ogr = self.ogretmen()
+        self.assertEqual(ogr.post("/api/teacher/assignments/902/student-status",
+                                  json={"studentId": 203, "status": "muaf"}).status_code, 200)
+        self.assertEqual(self.hucreler(self.takip())[("Can", 902)]["d"], "M")
+        ogr.post("/api/teacher/assignments/902/student-status", json={"studentId": 203, "status": None})
+        self.assertEqual(self.hucreler(self.takip())[("Can", 902)]["d"], "Y")
+        # geçersiz durum / başka öğretmen
+        self.assertEqual(ogr.post("/api/teacher/assignments/902/student-status",
+                                  json={"studentId": 203, "status": "tam"}).status_code, 400)
+        self.assertEqual(self.ogretmen(102).post("/api/teacher/assignments/902/student-status",
+                                                 json={"studentId": 203, "status": "muaf"}).status_code, 403)
+
+    def test_veli_akilli_odev_tamamlandi(self):
+        r = self._client(user_id=401, role="parent").get("/api/parent/assignments")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        by = {a["assignmentId"]: a for a in r.get_json()}
+        self.assertEqual((by[902]["totalQuestions"], by[902]["durum"], by[902]["completed"]), (1, "tam", True))
+        self.assertTrue(by[901]["gec"])
+        self.assertEqual(by[903]["durum"], "bekliyor")
+
+    def test_ogrenci_ozeti(self):
+        with self.server.app.app_context():
+            db = self.server.get_db()
+            st = db.execute("SELECT * FROM students WHERE id = 202").fetchone()
+            oz = self.server._student_assignment_summary(db, 202, st)
+        # Ayşe (şubedeki TÜM öğretmenlerin ödevleri): Ö0 muaf (sayılmaz), Ö1 kısmi,
+        # Ö2 yapmadı, Ö3 bekliyor, Fen yapmadı -> 0.5 / 3 = %17
+        self.assertEqual((oz["total"], oz["submitted"], oz["completionRate"]), (4, 1, 17))
+        durum = {x["id"]: x["status"] for x in oz["recent"]}
+        self.assertEqual((durum[901], durum[902], durum[903]), ("partial", "pending", "pending"))
+
+
+if __name__ == "__main__":
+    unittest.main()

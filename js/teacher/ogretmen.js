@@ -1059,7 +1059,7 @@
       ta.focus();
     }
 
-    window.openTargetedMessageForStudents = function ({ className, studentIds, kazanim }) {
+    window.openTargetedMessageForStudents = function ({ className, studentIds, kazanim, text, notifyParents }) {
       showPage('message');
       switchMessageHubTab('send');
       const clsSel = document.getElementById('message-class-select');
@@ -1074,6 +1074,10 @@
       if (ta && kazanim) {
         ta.value = `Merhaba, son sınavda "${kazanim}" kazanımında eksiklerimiz olduğunu fark ettim. Bu konuyu kısa bir tekrar edip ilgili soruları yeniden çözmeni öneriyorum.`;
       }
+      if (ta && text) ta.value = text;
+      const np = document.getElementById('message-notify-parents');
+      if (np && notifyParents != null) np.checked = !!notifyParents;
+      if (ta) ta.focus();
     };
 
     function openQuickMessageForCurrentStudent() {
@@ -1201,6 +1205,18 @@
       await renderAssignmentsPage();
     };
 
+    // Ödev Merkezi alt sekmeleri: 'list' (taslaklar, yeni ödev, yayınlananlar) | 'takip' (odev-takip.js)
+    var assignmentsTab = 'list';
+    window.switchAssignmentsTab = function (tab) {
+      assignmentsTab = tab === 'takip' ? 'takip' : 'list';
+      document.querySelectorAll('[data-assign-tab]').forEach(b => b.classList.toggle('active', b.dataset.assignTab === assignmentsTab));
+      const list = document.getElementById('assign-pane-list');
+      const takip = document.getElementById('assign-pane-takip');
+      if (list) list.style.display = assignmentsTab === 'list' ? '' : 'none';
+      if (takip) takip.style.display = assignmentsTab === 'takip' ? '' : 'none';
+      if (assignmentsTab === 'takip' && takip && window.OdevTakip) OdevTakip.render(takip);
+    };
+
     async function renderAssignmentsPage(focusDraftId) {
       const container = document.getElementById('page-assignments');
       container.innerHTML = `<p class="text-muted">Yükleniyor...</p>`;
@@ -1247,7 +1263,14 @@
           </div>
         </div>` : '';
 
+      if (focusDraftId) assignmentsTab = 'list';
       container.innerHTML = `
+        <div class="tc-subtabs" role="tablist" aria-label="Ödev Merkezi görünümleri">
+          <button type="button" class="tc-subtab ${assignmentsTab === 'list' ? 'active' : ''}" data-assign-tab="list" onclick="switchAssignmentsTab('list')">📋 Ödevler</button>
+          <button type="button" class="tc-subtab ${assignmentsTab === 'takip' ? 'active' : ''}" data-assign-tab="takip" onclick="switchAssignmentsTab('takip')">📈 Ödev Takip</button>
+        </div>
+        <div id="assign-pane-takip" style="${assignmentsTab === 'takip' ? '' : 'display:none'}"></div>
+        <div id="assign-pane-list" style="${assignmentsTab === 'list' ? '' : 'display:none'}">
         ${draftsHtml}
         <div class="card" id="new-assignment-card">
           <div class="card-header"><h3 class="card-title"><span class="card-icon">➕</span> Yeni Ödev Oluştur</h3></div>
@@ -1387,7 +1410,9 @@
           ${renderAssignmentsTable(list)}
         </div>
         <div id="assignment-results-card"></div>
+        </div>
       `;
+      if (assignmentsTab === 'takip' && window.OdevTakip) OdevTakip.render(document.getElementById('assign-pane-takip'));
 
       await loadQuestionPicker();
       await loadSavedRecipes();
