@@ -21,11 +21,19 @@ SON_TARIHSIZ_GUN gün beklenir; böyle ödevde geç teslim yoktur.
 
 Ödev yapma oranı = (tam + kismi/2) / (tam + kismi + yapmadi); muaf ve
 bekliyor orana katılmaz.
+
+Kontrol listesi ödevleri (assignment_type='checklist'): soru yoktur; durum
+öğretmenin assignment_student_status'a yazdığı işaretten gelir (tam / kismi /
+yapmadi / muaf). İşaretlenmemiş öğrenci "bekliyor" sayılır (kontrol
+edilmedi) - son tarih geçse de "yapmadı"ya dönmez, öğretmen unuttuğu için
+öğrenci cezalandırılmasın. Kontrol listesinde geç teslim ve başarı yoktur.
 """
 from datetime import date, datetime, timedelta
 
 SON_TARIHSIZ_GUN = 7
 SAYILAN = ("tam", "kismi", "yapmadi")
+KONTROL_DURUMLARI = ("tam", "kismi", "yapmadi", "muaf")
+KONTROL_TURU = "checklist"
 
 
 def _gun(s):
@@ -72,6 +80,21 @@ def durum_hesapla(soru, cevaplanan, dogru, ilk_ogrenci_cevap, ogretmen_girisi,
             "dogru": dogru, "basari": basari}
 
 
+def kontrol_durumu(isaret, notu=None):
+    """Kontrol listesi ödevi: öğretmenin işareti (None = kontrol edilmedi)."""
+    durum = isaret if isaret in KONTROL_DURUMLARI else "bekliyor"
+    return {"durum": durum, "gec": False, "cevaplanan": 0, "soru": 0, "dogru": 0,
+            "basari": None, "kontrol": True, "not": notu or None}
+
+
+def tur(odev):
+    """assignments satırının türü ('manual', 'auto', 'smart', 'checklist')."""
+    try:
+        return odev["assignment_type"] or "manual"
+    except (KeyError, IndexError):
+        return "manual"
+
+
 def oran(durumlar):
     """Ödev yapma oranı (%); sayılan ödev yoksa None."""
     tam = sum(1 for d in durumlar if d == "tam")
@@ -112,20 +135,25 @@ def toplu_durumlar(db, odevler, ogrenci_idleri, bugun=None):
     ).fetchall():
         gonderim[(r["assignment_id"], r["student_id"])] = r
 
-    muaflar = {(r["assignment_id"], r["student_id"]) for r in db.execute(
-        f"SELECT assignment_id, student_id FROM assignment_student_status "
-        f"WHERE status = 'muaf' AND assignment_id IN ({ph})", aids,
+    isaretler = {(r["assignment_id"], r["student_id"]): (r["status"], r["note"]) for r in db.execute(
+        f"SELECT assignment_id, student_id, status, note FROM assignment_student_status "
+        f"WHERE assignment_id IN ({ph})", aids,
     ).fetchall()}
 
     for a in odevler:
+        kontrol = tur(a) == KONTROL_TURU
         for sid in ogrenci_idleri:
             k = (a["id"], sid)
+            isaret, notu = isaretler.get(k, (None, None))
+            if kontrol:
+                sonuc[k] = kontrol_durumu(isaret, notu)
+                continue
             g = gonderim.get(k)
             sonuc[k] = durum_hesapla(
                 paylasimli[a["id"]] + kisisel.get(k, 0),
                 g["c"] if g else 0, (g["d"] or 0) if g else 0,
                 g["ilk"] if g else None, bool(g and g["ogr"]),
-                a["due_date"], a["created_at"], muaf=k in muaflar, bugun=bugun,
+                a["due_date"], a["created_at"], muaf=isaret == "muaf", bugun=bugun,
             )
     return sonuc
 

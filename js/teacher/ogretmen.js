@@ -1301,7 +1301,19 @@
               <option value="manual">📝 Manuel — Soruları kendim seçeceğim (liste tarife göre süzülür)</option>
               <option value="auto">🎯 Otomatik — Sistem tarifi doldursun (tüm sınıfa aynı sorular)</option>
               <option value="smart">🧠 Akıllı — Tarif her öğrenciye ayrı uygulanır (kendi zayıf kazanımlarına göre)</option>
+              <option value="checklist">✅ Kontrol listesi — Soru seçmeden (kitap, defter, proje…); yapıp yapmadığını ben işaretlerim</option>
             </select>
+          </div>
+
+          <div id="assignment-checklist-fields" class="mt-2" style="display:none">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:14px">
+              <div>
+                <label class="form-label">Ders (opsiyonel)</label>
+                <input type="text" id="assignment-cl-subject" class="form-control" list="assignment-cl-subjects" maxlength="80" placeholder="Örn: Matematik">
+                <datalist id="assignment-cl-subjects"></datalist>
+              </div>
+            </div>
+            <p class="text-muted" style="font-size:12.5px;margin-top:8px">✅ Öğrenciler ödevi ekranda görür ama cevap girmez. Son tarihten sonra "📊 Sonuçlar"dan her öğrenciyi <b>Tam / Kısmi / Yapmadı / Muaf</b> olarak işaretlersiniz; Ödev Takip çizelgesine bu işaretler yansır. İşaretlenmeyen öğrenci "kontrol edilmedi" sayılır, orana katılmaz.</p>
           </div>
 
           <div id="assignment-recipe" class="qb-recipe mt-2">
@@ -1398,7 +1410,7 @@
           <p id="assignment-smart-fields" class="text-muted mt-2" style="display:none;font-size:12.5px">🧠 Tarif her öğrenciye ayrı uygulanır: önce öğrencinin ödevlerde yanlış yaptığı kazanımlar, yoksa şubenin denemelerdeki zayıf kazanımları öne alınır. Herkesin seti farklıdır.</p>
 
           <div style="display:flex;align-items:center;gap:12px;margin-top:14px">
-            <button type="button" class="btn btn-primary" onclick="openAssignmentPreview()">👁️ Önizle ve Yayınla</button>
+            <button type="button" class="btn btn-primary" id="assignment-publish-btn" onclick="openAssignmentPreview()">👁️ Önizle ve Yayınla</button>
             <span id="assignment-create-status" class="text-muted" style="font-size:13px"></span>
           </div>
         </div>
@@ -1515,12 +1527,55 @@
 
     function onAssignmentModeChange() {
       const mode = document.getElementById('assignment-mode').value;
+      const kontrol = mode === 'checklist';
       document.getElementById('assignment-manual-fields').style.display = mode === 'manual' ? '' : 'none';
       document.getElementById('assignment-auto-fields').style.display = mode === 'auto' ? '' : 'none';
       document.getElementById('assignment-smart-fields').style.display = mode === 'smart' ? '' : 'none';
       const act = document.getElementById('rc-manual-actions');
       if (act) act.style.display = mode === 'manual' ? '' : 'none';
+      const recipe = document.getElementById('assignment-recipe');
+      if (recipe) recipe.style.display = kontrol ? 'none' : '';
+      const cl = document.getElementById('assignment-checklist-fields');
+      if (cl) cl.style.display = kontrol ? '' : 'none';
+      const btn = document.getElementById('assignment-publish-btn');
+      if (btn) btn.textContent = kontrol ? '✅ Yayınla' : '👁️ Önizle ve Yayınla';
+      if (kontrol) {
+        const dl = document.getElementById('assignment-cl-subjects');
+        const subs = new Set([...(document.getElementById('rc-subject') || { options: [] }).options].map(o => o.value).filter(Boolean));
+        if (currentMe && currentMe.subject) subs.add(currentMe.subject);
+        if (dl) dl.innerHTML = [...subs].map(s => `<option value="${escapeHtml(s)}"></option>`).join('');
+        const inp = document.getElementById('assignment-cl-subject');
+        if (inp && !inp.value) inp.value = (currentMe && currentMe.subject) || (subs.size === 1 ? [...subs][0] : '');
+      }
       updateRecipeInfo();
+    }
+
+    // Kontrol listesi ödevi: soru yok, önizleme yok - doğrudan yayınlanır.
+    async function publishChecklistAssignment() {
+      const statusEl = document.getElementById('assignment-create-status');
+      const form = readAssignmentForm();
+      if (!form.className) { statusEl.textContent = '❌ Şube seçin.'; return; }
+      if (!form.title) { statusEl.textContent = '❌ Ödev başlığı girin.'; document.getElementById('assignment-title').focus(); return; }
+      const btn = document.getElementById('assignment-publish-btn');
+      if (btn) btn.disabled = true;
+      statusEl.textContent = 'Yayınlanıyor…';
+      try {
+        const res = await fetch('/api/teacher/assignments', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'checklist', className: form.className, title: form.title, description: form.description,
+            dueDate: form.dueDate, subjectName: ((document.getElementById('assignment-cl-subject') || {}).value || '').trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Ödev oluşturulamadı.');
+        await renderAssignmentsPage();
+        const st = document.getElementById('assignment-create-status');
+        if (st) st.textContent = '✅ Kontrol listesi ödevi yayınlandı.';
+      } catch (err) {
+        statusEl.textContent = '❌ ' + err.message;
+        if (btn) btn.disabled = false;
+      }
     }
 
     // ---- Ödev tarifi: kapsam (konu/kazanım) + zorluk dağılımı ----
@@ -1854,18 +1909,20 @@
           <th style="padding:8px">Başlık</th><th style="padding:8px">Sınıf</th>
           <th style="padding:8px">Tamamlanma</th><th style="padding:8px">Durum</th><th style="padding:8px"></th>
         </tr>`;
-      const modeLabels = { manual: '📝 Manuel', auto: '🎯 Otomatik', smart: '🧠 Akıllı' };
+      const modeLabels = { manual: '📝 Manuel', auto: '🎯 Otomatik', smart: '🧠 Akıllı', checklist: '✅ Kontrol listesi' };
       assignmentRecipeById = {};
       list.forEach(a => {
         if (a.recipe) assignmentRecipeById[a.id] = { recipe: a.recipe, className: a.className, mode: a.assignmentType || 'auto' };
         html += `<tr style="border-top:1px solid var(--bg-glass-border);font-size:13px">
           <td style="padding:8px">${escapeHtml(a.title)}<br><span style="color:var(--text-muted);font-size:11px">${modeLabels[a.assignmentType] || '📝 Manuel'}</span></td>
           <td style="padding:8px">${escapeHtml(a.className)}</td>
-          <td style="padding:8px">${a.submittedStudents}/${a.totalStudents}</td>
+          <td style="padding:8px">${a.submittedStudents}/${a.totalStudents}${a.assignmentType === 'checklist' ? '<br><span style="color:var(--text-muted);font-size:11px">işaretlendi</span>' : ''}</td>
           <td style="padding:8px">${a.status === 'active' ? '<span style="color:#4ade80">● Aktif</span>' : '<span style="color:#fb7185">● İptal</span>'}</td>
           <td style="padding:8px;text-align:right;white-space:nowrap">
-            <button class="btn btn-secondary btn-sm" onclick="viewAssignmentResults(${a.id})">📊 Sonuçlar</button>
-            <button class="btn btn-secondary btn-sm" title="Öğrenci kâğıdı, cevap anahtarı, PDF" onclick="printAssignment(${a.id})">🖨️ Yazdır</button>
+            ${a.assignmentType === 'checklist'
+    ? `<button class="btn btn-secondary btn-sm" onclick="viewAssignmentResults(${a.id})">✅ Kontrol et</button>`
+    : `<button class="btn btn-secondary btn-sm" onclick="viewAssignmentResults(${a.id})">📊 Sonuçlar</button>
+            <button class="btn btn-secondary btn-sm" title="Öğrenci kâğıdı, cevap anahtarı, PDF" onclick="printAssignment(${a.id})">🖨️ Yazdır</button>`}
             ${a.recipe ? `<button class="btn btn-secondary btn-sm" title="Bu ödevin tarifiyle (konu, kazanım, zorluk) yeni ödev hazırla" onclick="reuseAssignmentRecipe(${a.id})">🔁 Aynı tarifle</button>` : ''}
             ${a.status === 'active' ? `<button class="btn btn-secondary btn-sm" onclick="cancelAssignment(${a.id})">🚫 İptal Et</button>` : ''}
           </td>
@@ -2169,6 +2226,7 @@
     async function openAssignmentPreview(aiReport) {
       const statusEl = document.getElementById('assignment-create-status');
       const form = readAssignmentForm();
+      if (form.mode === 'checklist') { await publishChecklistAssignment(); return; }
       if (!form.className) { statusEl.textContent = '❌ Şube seçin.'; return; }
       if (form.mode === 'manual') {
         if (!assignmentSelection.length) { statusEl.textContent = '❌ En az bir soru seçin (ya da "Tarife göre otomatik doldur"u kullanın).'; return; }
@@ -2422,6 +2480,11 @@
       ]);
       const data = await res.json();
       if (!res.ok) { card.innerHTML = `<div class="card mt-2"><p class="text-muted">❌ ${escapeHtml(data.error || '')}</p></div>`; return; }
+      if (data.assignment && data.assignment.type === 'checklist' && window.OdevKontrol) {
+        resultsState = null;
+        OdevKontrol.render(card, data, id);
+        return;
+      }
       const print = pres.ok ? await pres.json() : null;
       const qinfo = {};
       if (print) (print.shared || []).concat(...(print.students || []).map(s => s.questions)).forEach(q => { qinfo[q.value] = q; });
