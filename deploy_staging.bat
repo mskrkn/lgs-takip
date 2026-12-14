@@ -13,7 +13,7 @@ chcp 65001 >nul
 echo ========================================================
 echo   STAGING'e (edupusula-sunucu, develop dali) deploy ediliyor...
 echo ========================================================
-gcloud compute ssh edupusula-sunucu --zone us-central1-a --command "cd /home/mskrk/edupusula-staging && git pull --ff-only && sudo systemctl restart edupusula-staging && echo DEPLOY_OK && git log -1 --format='Staging'da artik: %%h %%s'"
+gcloud compute ssh edupusula-sunucu --zone us-central1-a --command "cd /home/mskrk/edupusula-staging && git pull --ff-only && sudo systemctl restart edupusula-staging && echo DEPLOY_OK && git log -1 --format='Staging surumu: %%h %%s'"
 echo.
 echo ========================================================
 echo   Tamamlandi. https://staging.edupusula.com birkac saniye
