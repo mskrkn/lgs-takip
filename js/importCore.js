@@ -250,10 +250,22 @@ const ImportCore = {
 
   async commitResult(resultData) {
     if (App.actingSchool) {
+      // Sunucu netleri gelen veriden toplar; yerel yoldaki db.addResult gibi
+      // blank/net burada hesaplanmazsa tüm sonuçlar 0 net görünür.
+      const exam = await this.resolveExam(resultData.examId);
+      const subjects = {};
+      getSubjectsForExam(exam).forEach(sub => {
+        const s = resultData.subjects?.[sub.key] || {};
+        const correct = parseInt(s.correct) || 0;
+        const wrong = parseInt(s.wrong) || 0;
+        const blank = Math.max(0, sub.questions - correct - wrong);
+        const net = parseFloat((correct - wrong / 3).toFixed(2));
+        subjects[sub.key] = { ...s, correct, wrong, blank, net };
+      });
       const res = await fetch(`/api/teacher/results${this._schoolQuery()}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(resultData),
+        body: JSON.stringify({ ...resultData, subjects }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Sonuç kaydedilemedi.');
