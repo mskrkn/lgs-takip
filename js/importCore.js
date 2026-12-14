@@ -631,6 +631,8 @@ const ImportCore = {
     // Check for Combined Full Name first
     let foundFullName = false;
     cleanHeaders.forEach((h, idx) => {
+      // Genel 'öğrenci' kalıbı "Öğrenci OKUL NO" / "Öğrenci Sınıfı" sütunlarını ad sanmasın
+      if (idx === mapping.schoolNumber || idx === mapping.className) return;
       if (!foundFullName && fullNamePatterns.some(p => h === p || h.includes(p))) {
         mapping.fullName = idx;
         foundFullName = true;
