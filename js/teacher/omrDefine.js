@@ -135,7 +135,7 @@ function _omrBuildFormHtml() {
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
         <label class="form-label" style="margin:0">Cevap Anahtarı — doğru şıkkı optik taslak üzerinde işaretleyin veya tek satırda yapıştırın</label>
         <div style="display:flex;gap:6px;align-items:center">
-          <input type="text" id="omr-f-quick-key" class="form-control" style="width:220px;font-family:monospace;text-transform:uppercase" placeholder="Hızlı yapıştır: ABCDDACB...">
+          <input type="text" id="omr-f-quick-key" class="form-control" style="width:220px;max-width:100%;font-family:monospace;text-transform:uppercase" placeholder="Hızlı yapıştır: ABCDDACB...">
           <button type="button" class="btn btn-sm" id="omr-f-quick-key-btn">⚡ Doldur</button>
         </div>
       </div>
@@ -201,11 +201,20 @@ function _omrRenderAnswerKeySheet() {
       ${cols.map(col => `<div class="omr-sheet-col">${col.join('')}</div>`).join('')}
     </div>
   `;
+  _omrBindSheetBubbles(sheet, _omrAnswerKey);
+}
+
+// Baloncuga tiklaninca sheet'i YENIDEN CIZME - yalnizca ayni sorunun balonlarini
+// guncelle. Yeniden cizim telefonda sayfa kaydirmasini basa sariyor ve ikinci
+// dokunusu kaciriyordu.
+function _omrBindSheetBubbles(sheet, keyObj) {
   sheet.querySelectorAll('.omr-bubble').forEach(btn => {
     btn.addEventListener('click', () => {
       const q = btn.dataset.q, choice = btn.dataset.choice;
-      _omrAnswerKey[q] = _omrAnswerKey[q] === choice ? null : choice;
-      _omrRenderAnswerKeySheet();
+      keyObj[q] = keyObj[q] === choice ? null : choice;
+      sheet.querySelectorAll(`.omr-bubble[data-q="${q}"]`).forEach(b => {
+        b.classList.toggle('omr-bubble-filled', keyObj[q] === b.dataset.choice);
+      });
     });
   });
 }
@@ -1091,13 +1100,7 @@ function _omrRenderEditSheet(examDefId) {
     cols[Math.floor((q - 1) / rowsPerCol)].push(_omrBuildEditSheetRow(q));
   }
   sheet.innerHTML = `<div class="omr-sheet-cols">${cols.map(col => `<div class="omr-sheet-col">${col.join('')}</div>`).join('')}</div>`;
-  sheet.querySelectorAll('.omr-bubble').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const q = btn.dataset.q, choice = btn.dataset.choice;
-      _omrEditAnswerKey[q] = _omrEditAnswerKey[q] === choice ? null : choice;
-      _omrRenderEditSheet(examDefId);
-    });
-  });
+  _omrBindSheetBubbles(sheet, _omrEditAnswerKey);
 }
 
 function _omrBuildEditSheetRow(q) {
