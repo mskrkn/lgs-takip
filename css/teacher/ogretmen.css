@@ -1713,7 +1713,7 @@ html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble-filled {
   border-color: #22C55E !important;
   color: #fff !important;
 }
-html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble {
+html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble:not(.omr-bubble-filled) {
   background: #0B1221 !important;
   border-color: #475569 !important;
   color: #E2E8F0 !important;
