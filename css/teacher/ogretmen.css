@@ -624,6 +624,12 @@ table.ranked-table tbody tr:hover { background: var(--tc-surface-2); }
 .omr-bubble:hover { border-color: var(--tc-navy); }
 .omr-key-progress { font-size: 13px; font-weight: 700; color: var(--tc-muted-strong); margin: 6px 0; }
 .omr-key-progress-done { color: #15803D; }
+.omr-key-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; font-weight: 700; }
+.omr-key-chip { display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 7px; border-radius: 8px; background: #F1F5F9; color: #64748B; font-size: 13px; }
+.omr-key-chip small { font-size: 10px; font-weight: 600; opacity: .8; }
+.omr-key-chip-on { background: var(--tc-navy); color: #fff; }
+html[data-theme="dark"] body.ogretmen-kabuk .omr-key-chip { background: #162033; color: #94A3B8; }
+html[data-theme="dark"] body.ogretmen-kabuk .omr-key-chip-on { background: #0D9488; color: #fff; }
 .omr-sheet-row-missing { background: #FEF2F2; border-radius: 10px; outline: 2px solid #FCA5A5; }
 .omr-bubble { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 /* Telefon: sutunlari alt alta diz (yatay kaydirma yok), balonlari parmaga uygun buyut */
@@ -633,7 +639,7 @@ table.ranked-table tbody tr:hover { background: var(--tc-surface-2); }
   .omr-sheet-col { gap: 8px; }
   .omr-sheet-row { gap: 10px; justify-content: center; }
   .omr-sheet-qnum { min-width: 28px; font-size: 15px; }
-  .omr-bubble { width: 44px; height: 44px; font-size: 15px; }
+  .omr-bubble { width: 40px; height: 40px; font-size: 14px; }
 }
 .omr-bubble-filled { background: var(--tc-navy) !important; border-color: var(--tc-navy) !important; color: #fff !important; }
 
