@@ -215,8 +215,45 @@ function _omrBindSheetBubbles(sheet, keyObj) {
       sheet.querySelectorAll(`.omr-bubble[data-q="${q}"]`).forEach(b => {
         b.classList.toggle('omr-bubble-filled', keyObj[q] === b.dataset.choice);
       });
+      const row = btn.closest('.omr-sheet-row');
+      if (row) row.classList.remove('omr-sheet-row-missing');
+      _omrUpdateKeyProgress(sheet, keyObj);
     });
   });
+  _omrUpdateKeyProgress(sheet, keyObj);
+}
+
+// Isaretlenmeyen sorularin numaralari (1..count).
+function _omrMissingQuestions(keyObj, count) {
+  const missing = [];
+  for (let q = 1; q <= count; q++) if (!keyObj[String(q)]) missing.push(q);
+  return missing;
+}
+
+// Taslagin ustunde "12/20 işaretlendi" sayaci.
+function _omrUpdateKeyProgress(sheet, keyObj) {
+  const count = sheet.querySelectorAll('.omr-sheet-row').length;
+  let el = sheet.previousElementSibling;
+  if (!el || !el.classList || !el.classList.contains('omr-key-progress')) {
+    el = document.createElement('div');
+    el.className = 'omr-key-progress';
+    sheet.parentNode.insertBefore(el, sheet);
+  }
+  const done = count - _omrMissingQuestions(keyObj, count).length;
+  el.textContent = `${done}/${count} soru işaretlendi`;
+  el.classList.toggle('omr-key-progress-done', done === count);
+}
+
+// Eksik sorulari satirda vurgula, ilkine kaydir ve hata metnini dondur.
+function _omrFlagMissing(sheet, missing) {
+  sheet.querySelectorAll('.omr-sheet-row').forEach((row, i) => {
+    const q = parseInt(row.querySelector('.omr-sheet-qnum').textContent, 10);
+    row.classList.toggle('omr-sheet-row-missing', missing.includes(q));
+  });
+  const first = sheet.querySelector('.omr-sheet-row-missing');
+  if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const list = missing.length > 12 ? missing.slice(0, 12).join(', ') + ' …' : missing.join(', ');
+  return `${missing.length} sorunun cevabı işaretlenmemiş (${list}). Soru sayısı testinizden fazlaysa "Soru Sayısı" alanını düzeltin.`;
 }
 
 function _omrBuildSheetRow(q) {
@@ -295,7 +332,7 @@ async function _omrSaveExam() {
 
   if (!title) { statusEl.textContent = '❌ Test adı gerekli.'; return; }
   if (Object.keys(answerKey).length !== questionCount) {
-    statusEl.textContent = '❌ Optik taslak üzerinde tüm soruların doğru cevabını işaretleyin.';
+    statusEl.textContent = '❌ ' + _omrFlagMissing(document.getElementById('omr-answer-key-sheet'), _omrMissingQuestions(answerKey, questionCount));
     return;
   }
 

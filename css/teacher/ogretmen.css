@@ -622,6 +622,9 @@ table.ranked-table tbody tr:hover { background: var(--tc-surface-2); }
   color: var(--tc-navy); font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
 }
 .omr-bubble:hover { border-color: var(--tc-navy); }
+.omr-key-progress { font-size: 13px; font-weight: 700; color: var(--tc-muted-strong); margin: 6px 0; }
+.omr-key-progress-done { color: #15803D; }
+.omr-sheet-row-missing { background: #FEF2F2; border-radius: 10px; outline: 2px solid #FCA5A5; }
 .omr-bubble { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 /* Telefon: sutunlari alt alta diz (yatay kaydirma yok), balonlari parmaga uygun buyut */
 @media (max-width: 640px) {
