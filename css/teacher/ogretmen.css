@@ -627,9 +627,9 @@ table.ranked-table tbody tr:hover { background: var(--tc-surface-2); }
 .omr-key-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; font-weight: 700; }
 .omr-key-chip { display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 7px; border-radius: 8px; background: #F1F5F9; color: #64748B; font-size: 13px; }
 .omr-key-chip small { font-size: 10px; font-weight: 600; opacity: .8; }
-.omr-key-chip-on { background: var(--tc-navy); color: #fff; }
+.omr-key-chip-on { background: #16A34A; color: #fff; }
 html[data-theme="dark"] body.ogretmen-kabuk .omr-key-chip { background: #162033; color: #94A3B8; }
-html[data-theme="dark"] body.ogretmen-kabuk .omr-key-chip-on { background: #0D9488; color: #fff; }
+html[data-theme="dark"] body.ogretmen-kabuk .omr-key-chip-on { background: #16A34A; color: #fff; }
 .omr-sheet-row-missing { background: #FEF2F2; border-radius: 10px; outline: 2px solid #FCA5A5; }
 .omr-bubble { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 /* Telefon: sutunlari alt alta diz (yatay kaydirma yok), balonlari parmaga uygun buyut */
@@ -641,7 +641,7 @@ html[data-theme="dark"] body.ogretmen-kabuk .omr-key-chip-on { background: #0D94
   .omr-sheet-qnum { min-width: 28px; font-size: 15px; }
   .omr-bubble { width: 40px; height: 40px; font-size: 14px; }
 }
-.omr-bubble-filled { background: var(--tc-navy) !important; border-color: var(--tc-navy) !important; color: #fff !important; }
+.omr-bubble-filled { background: #16A34A !important; border-color: #15803D !important; color: #fff !important; }
 
 body.ogretmen-kabuk .mobile-bottom-nav {
   background: #fff !important; border-top: 1px solid var(--tc-line) !important;
@@ -1703,10 +1703,14 @@ html[data-theme="dark"] body.ogretmen-kabuk .qb-recipe-kaz:hover {
   background: #162033 !important;
 }
 html[data-theme="dark"] body.ogretmen-kabuk .qb-selected-pill,
-html[data-theme="dark"] body.ogretmen-kabuk .qb-prev-no,
-html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble-filled {
+html[data-theme="dark"] body.ogretmen-kabuk .qb-prev-no {
   background: #0D9488 !important;
   border-color: #0D9488 !important;
+  color: #fff !important;
+}
+html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble-filled {
+  background: #16A34A !important;
+  border-color: #22C55E !important;
   color: #fff !important;
 }
 html[data-theme="dark"] body.ogretmen-kabuk .omr-bubble {
