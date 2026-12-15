@@ -1,0 +1,199 @@
+{
+  "ders": "Türkçe",
+  "dersKisaltma": "TR",
+  "siniflar": {
+    "6": {
+      "sinif": 6,
+      "konular": [
+        {
+          "konu_id": "6.K01",
+          "konu_adi": "Sözcükte Anlam",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.1.1",
+              "kazanim_adi": "Metinde geçen anlamını bilmediği söz varlığı unsurlarının anlamını tahmin edebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.1.2",
+              "kazanim_adi": "Metindeki söz sanatlarını belirlemeye yönelik çözümleme yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.1.3",
+              "kazanim_adi": "Uygun geçiş ve bağlantı ifadelerini kullanabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.1.4",
+              "kazanim_adi": "Üzerinde çalışılan söz varlığı unsurlarıyla ilgili aralarındaki anlam ilişkilerini tespit edebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.1.5",
+              "kazanim_adi": "Üzerinde çalışılan söz varlığı unsurlarıyla ilgili kelimeleri tespit edip aralarındaki anlam ilişkilerini ortaya koyabilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K02",
+          "konu_adi": "Atasözleri / Deyimler / Özdeyişler",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.2.1",
+              "kazanim_adi": "Üzerinde çalışılan konu ile ilgili (eş anlam, yakın anlam, zıt anlam, eş sesli kelime, çağrıştırdığı kelime; atasözü, deyim, özdeyiş, kalıp söz, terim, ikileme, pekiştirme) kelimeleri tespit edip aralarındaki anlam ilişkisini ortaya koyabilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K03",
+          "konu_adi": "Kökler ve Ekler",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.3.1",
+              "kazanim_adi": "Kelimelerin kökünü ve ekini ayırt edebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.3.2",
+              "kazanim_adi": "Yapım eklerinin işlevlerini ayırt edebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.3.3",
+              "kazanim_adi": "Yapım ve çekim eklerini ayırt edebilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K04",
+          "konu_adi": "Cümlede Anlam",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.4.1",
+              "kazanim_adi": "Sebep işlevli söz varlığını/dil yapılarını, amaç ifade etme işlevli söz varlığını/dil yapılarını, şart işlevli söz varlığını/dil yapılarını belirleyebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.4.2",
+              "kazanim_adi": "Yazısında açık ve örtük ifade etmeye yönelik yapıları kullanabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.4.3",
+              "kazanim_adi": "Türkçenin doğru, güzel ve etkili kullanıldığı cümleler kurabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.4.4",
+              "kazanim_adi": "Zıtlık ve olumsuzluk işlevli söz varlıklarını belirleyebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.4.5",
+              "kazanim_adi": "Dinlediklerinde/izlediklerinde ve okuduklarında Türkçenin doğru, güzel ve etkili kullanıldığı cümleleri belirleyebilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K05",
+          "konu_adi": "Ses Bilgisi",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.5.1",
+              "kazanim_adi": "Söz varlığı ve dil yapılarının birleşmesinde karşılaşılan yardımcı ünsüzlerin ve ses olaylarının sebeplerini ayırt edebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.5.2",
+              "kazanim_adi": "Ses olaylarına uğrayan söz varlığı ve dil yapılarını doğru kullanabilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K06",
+          "konu_adi": "Parçada Anlam",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.6.1",
+              "kazanim_adi": "Bilgilendirici metinde anahtar kelimeleri belirlemeye yönelik çözümlemeler yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.2",
+              "kazanim_adi": "Öyküleyici metindeki hikaye unsurlarını belirlemeye yönelik çözümleme yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.3",
+              "kazanim_adi": "Metindeki probleme çözüm üretebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.4",
+              "kazanim_adi": "Metnin bölümlerini belirlemeye yönelik çözümleme yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.5",
+              "kazanim_adi": "Bilgilendirici metinde düşünceyi geliştirme yollarını belirlemeye yönelik çözümlemeler yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.6",
+              "kazanim_adi": "Yazma amacına uygun paragraf türünü seçebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.7",
+              "kazanim_adi": "Bilgilendirici metinlerde metin yapılarından hareketle önemli bilgileri belirlemeye yönelik çözümleme yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.8",
+              "kazanim_adi": "Şiirin biçim özelliklerini belirlemeye yönelik çözümleme yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.9",
+              "kazanim_adi": "Yazma amacına uygun metnin yapısını seçebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.6.10",
+              "kazanim_adi": "Metni yorumlayabilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K07",
+          "konu_adi": "Sözel Mantık ve Görsel Okuma",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.7.1",
+              "kazanim_adi": "Çoklu ortam ögelerine yönelik çözümleme yapabilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.7.2",
+              "kazanim_adi": "Görsellerle iletilen anlamları belirleyebilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K08",
+          "konu_adi": "Yazım Kuralları",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.8.1",
+              "kazanim_adi": "Yazım kuralları ve noktalama işaretlerini uygulayabilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K09",
+          "konu_adi": "Noktalama İşaretleri",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.9.1",
+              "kazanim_adi": "Yazım kuralları ve noktalama işaretlerini uygulayabilme"
+            }
+          ]
+        },
+        {
+          "konu_id": "6.K10",
+          "konu_adi": "Anlatım Bozuklukları",
+          "kazanimlar": [
+            {
+              "kazanim_kodu": "TR.6.10.1",
+              "kazanim_adi": "Özne-yüklem uyumunu ayırt edebilme"
+            },
+            {
+              "kazanim_kodu": "TR.6.10.2",
+              "kazanim_adi": "Özne-yüklem uyumunu dikkate alarak cümle kurabilme"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
