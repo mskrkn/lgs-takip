@@ -6308,6 +6308,7 @@ _OMR_CURRICULUM_FILES = {
     "fen": "soru_etiketleri_fen_bilimleri.json",
     "sosyal_bilgiler": "soru_etiketleri_sosyal_bilgiler.json",
     "inkilap": "soru_etiketleri_tc_inkilap_tarihi.json",
+    "turkce": "soru_etiketleri_turkce.json",
 }
 _OMR_CURRICULUM_CACHE = {}
 
