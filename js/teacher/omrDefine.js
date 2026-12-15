@@ -240,14 +240,7 @@ function _omrUpdateKeyProgress(sheet, keyObj) {
     sheet.parentNode.insertBefore(el, sheet);
   }
   const done = count - _omrMissingQuestions(keyObj, count).length;
-  // Uzun taslakta isaretlenenleri tek bakista gormek icin ozet seridi:
-  // "1·B  2·C  3·–" (isaretlenmeyen soru "–").
-  const chips = [];
-  for (let q = 1; q <= count; q++) {
-    const a = keyObj[String(q)];
-    chips.push(`<span class="omr-key-chip${a ? ' omr-key-chip-on' : ''}"><small>${q}</small>${a || '–'}</span>`);
-  }
-  el.innerHTML = `<div>${done}/${count} soru işaretlendi</div><div class="omr-key-chips">${chips.join('')}</div>`;
+  el.textContent = `${done}/${count} soru işaretlendi`;
   el.classList.toggle('omr-key-progress-done', done === count);
 }
 
